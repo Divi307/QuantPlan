@@ -1,0 +1,7 @@
+{
+  "wall_external": {"material": "brick", "thickness_mm": 230, "height_mm": 3000},
+  "wall_internal": {"material": "brick", "thickness_mm": 115, "height_mm": 3000},
+  "door": {"width_mm": 900, "height_mm": 2100},
+  "window": {"width_mm": 1200, "height_mm": 1200},
+  "slab": {"thickness_mm": 125}
+}

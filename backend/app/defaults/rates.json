@@ -1,0 +1,9 @@
+{
+  "brick_per_nos": 8.0,
+  "cement_per_bag": 400.0,
+  "sand_per_m3": 1800.0,
+  "aggregate_per_m3": 1600.0,
+  "steel_per_kg": 65.0,
+  "door_per_nos": 6000.0,
+  "window_per_nos": 5000.0
+}

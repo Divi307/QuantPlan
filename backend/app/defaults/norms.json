@@ -1,0 +1,10 @@
+{
+  "bricks_per_m3": 500,
+  "mortar_m3_per_m3_brickwork": 0.25,
+  "mortar_cement_sand_ratio": [1, 6],
+  "concrete_mix_ratio": [1, 1.5, 3],
+  "dry_volume_factor_mortar": 1.33,
+  "dry_volume_factor_concrete": 1.54,
+  "cement_bag_m3": 0.0347,
+  "steel_kg_per_m3_slab": 80
+}
