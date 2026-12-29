@@ -1,0 +1,78 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatTabsModule } from '@angular/material/tabs';
+import { LabelDef, LabelType, SizeField } from '../models';
+import { RowKind, Store } from '../store';
+
+const LOW_CONFIDENCE = 0.7;
+const SIZES: Record<LabelType, SizeField[]> = {
+  wall: ['thickness_mm', 'height_mm'],
+  door: ['width_mm', 'height_mm'],
+  window: ['width_mm', 'height_mm'],
+  slab: ['thickness_mm'],
+};
+
+/** What Gemma read, beside the drawing it came from. Everything can be corrected. */
+@Component({
+  selector: 'app-readings',
+  imports: [MatButtonModule, MatTabsModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './readings.html',
+  styleUrl: './readings.scss',
+})
+export class Readings {
+  protected readonly store = inject(Store);
+  protected readonly types: LabelType[] = ['wall', 'door', 'window', 'slab'];
+  protected readonly sizeFields: { field: SizeField; name: string }[] = [
+    { field: 'thickness_mm', name: 'Thickness' },
+    { field: 'height_mm', name: 'Height' },
+    { field: 'width_mm', name: 'Width' },
+  ];
+
+  protected readonly good = computed(() => this.store.project()!.sheets.filter((s) => s.ok));
+  protected readonly failed = computed(() => this.store.project()!.sheets.filter((s) => !s.ok));
+  protected readonly sheet = computed(() => this.good().find((s) => s.name === this.store.selected()));
+  protected readonly walls = computed(() => this.store.walls().filter((r) => r.sheet === this.store.selected()));
+  protected readonly openings = computed(() => this.store.openings().filter((r) => r.sheet === this.store.selected()));
+  protected readonly slabs = computed(() => this.store.slabs().filter((r) => r.sheet === this.store.selected()));
+  protected readonly tags = computed(() => Object.entries(this.store.labels()).map(([tag, label]) => ({ tag, label })));
+  protected readonly assumedCount = computed(
+    () => this.tags().filter(({ label }) => label.assumed.some((f) => f !== 'material')).length,
+  );
+  protected readonly notes = computed(() => {
+    const { scale_note, warnings } = this.store.project()!.extraction;
+    return [scale_note, ...warnings].filter(Boolean);
+  });
+
+  protected isUnsure(confidence: number): boolean {
+    return confidence < LOW_CONFIDENCE;
+  }
+
+  protected uses(label: LabelDef, field: SizeField): boolean {
+    return SIZES[label.type].includes(field);
+  }
+
+  /** The tags to offer for a row; its own tag stays in the list even if the tag's type was changed. */
+  protected options(kind: RowKind, current: string): string[] {
+    const tags = this.store.tagsFor(kind);
+    return tags.includes(current) ? tags : [current, ...tags];
+  }
+
+  protected number(event: Event): number | null {
+    const value = (event.target as HTMLInputElement).valueAsNumber;
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  protected setSize(tag: string, field: SizeField, event: Event): void {
+    this.store.updateLabel(tag, { [field]: this.number(event) });
+  }
+
+  protected text(event: Event): string {
+    return (event.target as HTMLSelectElement).value;
+  }
+
+  protected kindName(kind: string): string {
+    const words = kind.replaceAll('_', ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+}

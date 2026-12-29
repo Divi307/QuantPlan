@@ -1,0 +1,65 @@
+:host { display: grid; gap: 1rem; }
+
+/* A drawing sheet: paper with an inner border line */
+.sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 2rem 3rem;
+  align-items: center;
+  position: relative;
+  min-height: min(36rem, calc(100vh - 9rem));
+  padding: 3rem;
+  background: var(--paper);
+  outline: 1.5px solid var(--ink);
+  outline-offset: -0.75rem;
+
+  &.compact { min-height: 0; padding: 2rem; align-items: start; }
+  &.dragging { background: var(--teal-tint); outline: 3px dashed var(--teal); }
+}
+
+.intro { display: grid; gap: 1rem; }
+.sheet:not(.compact) h2 { font-size: clamp(2rem, 5vw, 3.25rem); font-weight: 700; letter-spacing: -0.025em; line-height: 1.05; }
+
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.camera { display: none; }
+@media (pointer: coarse) { .camera { display: inline-flex; } }
+
+/* What happens next, set in the title block corner of the empty sheet */
+.steps {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  width: 23rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: solid var(--ink);
+  border-width: 1.5px 0 0 1.5px;
+
+  li { padding: 0.625rem 1.25rem; line-height: 1.35; color: var(--ink-soft); }
+  li + li { border-top: 1px solid var(--ink); }
+  strong { display: block; color: var(--ink); font-weight: 600; }
+}
+
+.go { display: grid; gap: 1.25rem; justify-items: start; }
+.go > ul, .go > app-progress { width: 100%; }
+
+.files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+
+  li { display: flex; gap: 1rem; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+  .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+}
+
+.remove { border: 0; padding: 0.25rem; background: none; color: var(--teal); font: inherit; cursor: pointer; }
+.remove:hover { text-decoration: underline; }
+
+@media (max-width: 900px) {
+  .sheet { min-height: 0; }
+  .steps { position: static; width: auto; border-width: 1.5px 0 0; li { padding-inline: 0; } }
+}
+@media (max-width: 600px) { .sheet { padding: 2rem 1.75rem; } }

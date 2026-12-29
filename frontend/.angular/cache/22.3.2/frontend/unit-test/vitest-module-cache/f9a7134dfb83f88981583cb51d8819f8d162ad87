@@ -1,0 +1,267 @@
+const __vite_ssr_import_0__ = await __vite_ssr_import__("/chunk-ENJ23ELE.js", {"importedNames":["Api","Store"]});
+const __vite_ssr_import_1__ = await __vite_ssr_import__("/chunk-JBWBLPNK.js", {"importedNames":["__spreadValues"]});
+const __vite_ssr_import_2__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/testing.mjs", {"importedNames":["TestBed"]});
+const __vite_ssr_import_3__ = await __vite_ssr_import__("/node_modules/rxjs/dist/cjs/index.js", {"importedNames":["of"]});
+const __vite_ssr_import_4__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/core.mjs", {"importedNames":["ChangeDetectionStrategy","Component","DestroyRef","computed","inject","signal"]});
+const __vite_ssr_import_5__ = await __vite_ssr_import__("/node_modules/@angular/material/fesm2022/progress-bar.mjs", {"importedNames":["MatProgressBarModule"]});
+const __vite_ssr_import_6__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/core.mjs");
+const __vite_ssr_import_7__ = await __vite_ssr_import__("/node_modules/@angular/material/fesm2022/progress-bar.mjs");
+
+
+// src/app/progress/progress.spec.ts
+
+
+// src/app/progress/progress.ts
+
+
+
+
+var _forTrack0 = ($index, $item) => $item.name;
+function Progress_Conditional_6_Template(rf, ctx) {
+	if (rf & 1) {
+		__vite_ssr_import_6__.ɵɵtext(0);
+	};
+	if (rf & 2) {
+		const ctx_r0 = __vite_ssr_import_6__.ɵɵnextContext();
+		__vite_ssr_import_6__.ɵɵtextInterpolate3(" ", ctx_r0.finished(), " of ", ctx_r0.sheets().length, " ", ctx_r0.sheets().length === 1 ? "sheet" : "sheets", " done ");
+	}
+}
+function Progress_Conditional_7_Template(rf, ctx) {
+	if (rf & 1) {
+		__vite_ssr_import_6__.ɵɵtext(0, " Uploading ");
+	}
+}
+function Progress_For_13_Conditional_8_Template(rf, ctx) {
+	if (rf & 1) {
+		__vite_ssr_import_6__.ɵɵelement(0, "mat-progress-bar", 10);
+	};
+	if (rf & 2) {
+		const sheet_r2 = __vite_ssr_import_6__.ɵɵnextContext().$implicit;
+		__vite_ssr_import_6__.ɵɵproperty("value", sheet_r2.percent);
+		__vite_ssr_import_6__.ɵɵattribute("aria-label", sheet_r2.name);
+	}
+}
+function Progress_For_13_Template(rf, ctx) {
+	if (rf & 1) {
+		__vite_ssr_import_6__.ɵɵelementStart(0, "li")(1, "div", 6)(2, "span", 7);
+		__vite_ssr_import_6__.ɵɵtext(3);
+		__vite_ssr_import_6__.ɵɵelementEnd();
+		__vite_ssr_import_6__.ɵɵelementStart(4, "span", 8);
+		__vite_ssr_import_6__.ɵɵtext(5);
+		__vite_ssr_import_6__.ɵɵelementEnd()();
+		__vite_ssr_import_6__.ɵɵelementStart(6, "p", 9);
+		__vite_ssr_import_6__.ɵɵtext(7);
+		__vite_ssr_import_6__.ɵɵelementEnd();
+		__vite_ssr_import_6__.ɵɵconditionalCreate(8, Progress_For_13_Conditional_8_Template, 1, 2, "mat-progress-bar", 10);
+		__vite_ssr_import_6__.ɵɵelementEnd();
+	};
+	if (rf & 2) {
+		const sheet_r2 = ctx.$implicit;
+		const ctx_r0 = __vite_ssr_import_6__.ɵɵnextContext();
+		__vite_ssr_import_6__.ɵɵclassMap(sheet_r2.state);
+		__vite_ssr_import_6__.ɵɵadvance(3);
+		__vite_ssr_import_6__.ɵɵtextInterpolate(sheet_r2.name);
+		__vite_ssr_import_6__.ɵɵadvance(2);
+		__vite_ssr_import_6__.ɵɵtextInterpolate(ctx_r0.found(sheet_r2));
+		__vite_ssr_import_6__.ɵɵadvance(2);
+		__vite_ssr_import_6__.ɵɵtextInterpolate(sheet_r2.activity);
+		__vite_ssr_import_6__.ɵɵadvance();
+		__vite_ssr_import_6__.ɵɵconditional(sheet_r2.state === "reading" ? 8 : -1);
+	}
+}
+var Progress = class _Progress {
+	store = (0,__vite_ssr_import_4__.inject)((0,__vite_ssr_import_0__.Store));
+	started = Date.now();
+	seconds = (0,__vite_ssr_import_4__.signal)(0, ...ngDevMode ? [{ debugName: "seconds" }] : 
+	/* istanbul ignore next */
+	[]);
+	sheets = (0,__vite_ssr_import_4__.computed)(() => this.store.job()?.sheets ?? [], ...ngDevMode ? [{ debugName: "sheets" }] : 
+	/* istanbul ignore next */
+	[]);
+	finished = (0,__vite_ssr_import_4__.computed)(() => this.sheets().filter((s) => s.state === "done" || s.state === "failed").length, ...ngDevMode ? [{ debugName: "finished" }] : 
+	/* istanbul ignore next */
+	[]);
+	percent = (0,__vite_ssr_import_4__.computed)(() => {
+		const sheets = this.sheets();
+		return sheets.length ? Math.round(sheets.reduce((sum, s) => sum + s.percent, 0) / sheets.length) : 0;
+	}, ...ngDevMode ? [{ debugName: "percent" }] : 
+	/* istanbul ignore next */
+	[]);
+	clock = (0,__vite_ssr_import_4__.computed)(() => `${Math.floor(this.seconds() / 60)}:${String(this.seconds() % 60).padStart(2, "0")}`, ...ngDevMode ? [{ debugName: "clock" }] : 
+	/* istanbul ignore next */
+	[]);
+	constructor() {
+		const timer = setInterval(() => this.seconds.set(Math.floor((Date.now() - this.started) / 1e3)), 1e3);
+		(0,__vite_ssr_import_4__.inject)((0,__vite_ssr_import_4__.DestroyRef)).onDestroy(() => clearInterval(timer));
+	}
+	/** e.g. "3 tags, 5 walls"; empty until something has been read. */
+	found({ found }) {
+		const count = (n, one, many) => n ? [`${n} ${n === 1 ? one : many}`] : [];
+		return [
+			...count(found.tags, "tag", "tags"),
+			...count(found.walls, "wall", "walls"),
+			...count(found.openings, "opening", "openings"),
+			...count(found.slabs, "slab", "slabs")
+		].join(", ");
+	}
+	static ɵfac = function Progress_Factory(__ngFactoryType__) {
+		return new (__ngFactoryType__ || _Progress)();
+	};
+	static ɵcmp = /* @__PURE__ */ __vite_ssr_import_6__.ɵɵdefineComponent({
+		type: _Progress,
+		selectors: [["app-progress"]],
+		decls: 14,
+		vars: 5,
+		consts: [
+			[1, "overall"],
+			[1, "percent"],
+			["aria-live", "polite"],
+			[1, "hint"],
+			[
+				"aria-label",
+				"All sheets",
+				3,
+				"mode",
+				"value"
+			],
+			[3, "class"],
+			[1, "line"],
+			[1, "name"],
+			[1, "found"],
+			[1, "activity"],
+			[3, "value"]
+		],
+		template: function Progress_Template(rf, ctx) {
+			if (rf & 1) {
+				__vite_ssr_import_6__.ɵɵelementStart(0, "div", 0)(1, "p", 1);
+				__vite_ssr_import_6__.ɵɵtext(2);
+				__vite_ssr_import_6__.ɵɵelementEnd();
+				__vite_ssr_import_6__.ɵɵelementStart(3, "div")(4, "p", 2)(5, "strong");
+				__vite_ssr_import_6__.ɵɵconditionalCreate(6, Progress_Conditional_6_Template, 1, 3)(7, Progress_Conditional_7_Template, 1, 0);
+				__vite_ssr_import_6__.ɵɵelementEnd()();
+				__vite_ssr_import_6__.ɵɵelementStart(8, "p", 3);
+				__vite_ssr_import_6__.ɵɵtext(9);
+				__vite_ssr_import_6__.ɵɵelementEnd()()();
+				__vite_ssr_import_6__.ɵɵelement(10, "mat-progress-bar", 4);
+				__vite_ssr_import_6__.ɵɵelementStart(11, "ul");
+				__vite_ssr_import_6__.ɵɵrepeaterCreate(12, Progress_For_13_Template, 9, 6, "li", 5, _forTrack0);
+				__vite_ssr_import_6__.ɵɵelementEnd();
+			};
+			if (rf & 2) {
+				__vite_ssr_import_6__.ɵɵadvance(2);
+				__vite_ssr_import_6__.ɵɵtextInterpolate1("", ctx.percent(), "%");
+				__vite_ssr_import_6__.ɵɵadvance(4);
+				__vite_ssr_import_6__.ɵɵconditional(ctx.sheets().length ? 6 : 7);
+				__vite_ssr_import_6__.ɵɵadvance(3);
+				__vite_ssr_import_6__.ɵɵtextInterpolate1("", ctx.clock(), " so far. Keep this page open.");
+				__vite_ssr_import_6__.ɵɵadvance();
+				__vite_ssr_import_6__.ɵɵproperty("mode", ctx.sheets().length ? "determinate" : "indeterminate")("value", ctx.percent());
+				__vite_ssr_import_6__.ɵɵadvance(2);
+				__vite_ssr_import_6__.ɵɵrepeater(ctx.sheets());
+			}
+		},
+		dependencies: [__vite_ssr_import_5__.MatProgressBarModule, __vite_ssr_import_7__.MatProgressBar],
+		styles: ["\n[_nghost-%COMP%] {\n  display: grid;\n  gap: 1rem;\n}\n.overall[_ngcontent-%COMP%] {\n  display: flex;\n  align-items: center;\n  gap: 1.25rem;\n}\n.percent[_ngcontent-%COMP%] {\n  min-width: 2.6ch;\n  font-size: 3rem;\n  font-weight: 700;\n  line-height: 1;\n  letter-spacing: -0.02em;\n  font-variant-numeric: tabular-nums;\n}\n.hint[_ngcontent-%COMP%] {\n  font-variant-numeric: tabular-nums;\n}\nul[_ngcontent-%COMP%] {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  max-height: 24rem;\n  overflow-y: auto;\n}\nli[_ngcontent-%COMP%] {\n  display: grid;\n  gap: 0.25rem;\n  padding: 0.75rem 0;\n  border-bottom: 1px solid var(--%NS%line);\n}\n.line[_ngcontent-%COMP%] {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: space-between;\n  gap: 0 1rem;\n}\n.name[_ngcontent-%COMP%] {\n  font-weight: 600;\n  overflow-wrap: anywhere;\n}\n.found[_ngcontent-%COMP%] {\n  color: var(--%NS%ink-soft);\n  font-variant-numeric: tabular-nums;\n}\n.activity[_ngcontent-%COMP%] {\n  color: var(--%NS%ink-soft);\n  line-height: 1.35;\n  overflow-wrap: anywhere;\n}\n.reading[_ngcontent-%COMP%]   .activity[_ngcontent-%COMP%] {\n  min-height: 2.7em;\n  color: var(--%NS%teal);\n}\n.failed[_ngcontent-%COMP%]   .activity[_ngcontent-%COMP%] {\n  color: var(--%NS%brick);\n  font-weight: 500;\n}"]
+	});
+};
+(() => {
+	(typeof ngDevMode === "undefined" || ngDevMode) && __vite_ssr_import_6__.ɵsetClassMetadata(Progress, [{
+		type: __vite_ssr_import_4__.Component,
+		args: [{
+			selector: "app-progress",
+			imports: [__vite_ssr_import_5__.MatProgressBarModule],
+			changeDetection: __vite_ssr_import_4__.ChangeDetectionStrategy.OnPush,
+			template: `<div class="overall">
+  <p class="percent">{{ percent() }}%</p>
+  <div>
+    <p aria-live="polite"><strong>
+      @if (sheets().length) { {{ finished() }} of {{ sheets().length }} {{ sheets().length === 1 ? 'sheet' : 'sheets' }} done } @else { Uploading }
+    </strong></p>
+    <p class="hint">{{ clock() }} so far. Keep this page open.</p>
+  </div>
+</div>
+<mat-progress-bar aria-label="All sheets" [mode]="sheets().length ? 'determinate' : 'indeterminate'" [value]="percent()" />
+
+<ul>
+  @for (sheet of sheets(); track sheet.name) {
+    <li [class]="sheet.state">
+      <div class="line">
+        <span class="name">{{ sheet.name }}</span>
+        <span class="found">{{ found(sheet) }}</span>
+      </div>
+      <p class="activity">{{ sheet.activity }}</p>
+      @if (sheet.state === 'reading') {
+        <mat-progress-bar [attr.aria-label]="sheet.name" [value]="sheet.percent" />
+      }
+    </li>
+  }
+</ul>
+`,
+			styles: ["/* src/app/progress/progress.scss */\n:host {\n  display: grid;\n  gap: 1rem;\n}\n.overall {\n  display: flex;\n  align-items: center;\n  gap: 1.25rem;\n}\n.percent {\n  min-width: 2.6ch;\n  font-size: 3rem;\n  font-weight: 700;\n  line-height: 1;\n  letter-spacing: -0.02em;\n  font-variant-numeric: tabular-nums;\n}\n.hint {\n  font-variant-numeric: tabular-nums;\n}\nul {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  max-height: 24rem;\n  overflow-y: auto;\n}\nli {\n  display: grid;\n  gap: 0.25rem;\n  padding: 0.75rem 0;\n  border-bottom: 1px solid var(--line);\n}\n.line {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: space-between;\n  gap: 0 1rem;\n}\n.name {\n  font-weight: 600;\n  overflow-wrap: anywhere;\n}\n.found {\n  color: var(--ink-soft);\n  font-variant-numeric: tabular-nums;\n}\n.activity {\n  color: var(--ink-soft);\n  line-height: 1.35;\n  overflow-wrap: anywhere;\n}\n.reading .activity {\n  min-height: 2.7em;\n  color: var(--teal);\n}\n.failed .activity {\n  color: var(--brick);\n  font-weight: 500;\n}\n"]
+		}]
+	}], () => [], null);
+})();
+(() => {
+	(typeof ngDevMode === "undefined" || ngDevMode) && __vite_ssr_import_6__.ɵsetClassDebugInfo(Progress, {
+		className: "Progress",
+		filePath: "src/app/progress/progress.ts",
+		lineNumber: 14
+	});
+})();
+// src/app/progress/progress.spec.ts
+var sheet = (over) => (0,__vite_ssr_import_1__.__spreadValues)({
+	name: "a.png",
+	state: "reading",
+	percent: 0,
+	activity: "",
+	found: {
+		tags: 0,
+		walls: 0,
+		openings: 0,
+		slabs: 0
+	}
+}, over);
+describe("Progress", () => {
+	it("shows the overall percent and what Gemma is reading on each sheet", async () => {
+		__vite_ssr_import_2__.TestBed.configureTestingModule({ providers: [{
+			provide: __vite_ssr_import_0__.Api,
+			useValue: { defaults: () => (0,__vite_ssr_import_3__.of)({
+				rates: {},
+				norms: {}
+			}) }
+		}] });
+		__vite_ssr_import_2__.TestBed.inject((0,__vite_ssr_import_0__.Store)).job.set({
+			status: "running",
+			project: null,
+			error: "",
+			sheets: [sheet({
+				state: "done",
+				percent: 100,
+				activity: "Read"
+			}), sheet({
+				name: "b.png",
+				percent: 52,
+				activity: "Reading walls: W1, 9000 mm",
+				found: {
+					tags: 6,
+					walls: 1,
+					openings: 0,
+					slabs: 0
+				}
+			})]
+		});
+		const fixture = __vite_ssr_import_2__.TestBed.createComponent(Progress);
+		await fixture.whenStable();
+		const text = fixture.nativeElement.textContent.replace(/\s+/g, " ");
+		expect(text).toContain("76%");
+		expect(text).toContain("1 of 2 sheets done");
+		expect(text).toContain("6 tags, 1 wall");
+		expect(text).toContain("Reading walls: W1, 9000 mm");
+		fixture.destroy();
+	});
+});
+//# debugId=160e5162-989f-592d-b164-0a69433281a5
+//# sourceMappingURL=spec-app-progress-progress.js.map
+
+//# vitestCache=W3siZmlsZSI6IjEiLCJpZCI6IjEiLCJpbXBvcnRzIjoiMiIsIm1hcHBpbmdzIjpmYWxzZSwiZGVwcyI6IjMiLCJkeW5hbWljRGVwcyI6IjQiLCJzdGF0aWNNb2NrcyI6bnVsbCwiaGFzQ292ZXJhZ2VEYXRhIjpmYWxzZX0sIkM6L1VzZXJzL2RpdmlqL0RvY3VtZW50cy9zb3VyY2UgY29kZXMvcHJvamVjdHMvUXVhbnRQbGFuL1F1YW50UGxhbi9mcm9udGVuZC9zcmMvYXBwL3Byb2dyZXNzL3Byb2dyZXNzLnNwZWMudHMiLHsidXJscyI6IjUiLCJpZHMiOiI2In0sWyI3IiwiOCIsIjkiLCIxMCIsIjExIiwiMTIiXSxbXSxbIjciLCI4IiwiOSIsIjEwIiwiMTEiLCIxMiJdLHt9LCIvY2h1bmstRU5KMjNFTEUuanMiLCIvY2h1bmstSkJXQkxQTksuanMiLCIvbm9kZV9tb2R1bGVzL0Bhbmd1bGFyL2NvcmUvZmVzbTIwMjIvdGVzdGluZy5tanMiLCIvbm9kZV9tb2R1bGVzL3J4anMvZGlzdC9janMvaW5kZXguanMiLCIvbm9kZV9tb2R1bGVzL0Bhbmd1bGFyL2NvcmUvZmVzbTIwMjIvY29yZS5tanMiLCIvbm9kZV9tb2R1bGVzL0Bhbmd1bGFyL21hdGVyaWFsL2Zlc20yMDIyL3Byb2dyZXNzLWJhci5tanMiXQ==
+//# vitestSourceMap={"version":3,"mappings":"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","names":["\\u0275\\u0275text","\\u0275\\u0275textInterpolate3","\\u0275\\u0275element","\\u0275\\u0275property","\\u0275\\u0275elementStart","\\u0275\\u0275elementEnd","\\u0275\\u0275conditionalCreate","\\u0275\\u0275classMap","\\u0275\\u0275advance","\\u0275\\u0275textInterpolate","\\u0275\\u0275conditional","\\u0275\\u0275repeaterCreate","\\u0275\\u0275textInterpolate1","\\u0275\\u0275repeater"],"ignoreList":[],"sources":["progress.spec.ts","progress.ts","progress.html"],"sourcesContent":["import { TestBed } from '@angular/core/testing';\nimport { of } from 'rxjs';\nimport { Api } from '../api';\nimport { SheetProgress } from '../models';\nimport { Store } from '../store';\nimport { Progress } from './progress';\n\nconst sheet = (over: Partial<SheetProgress>): SheetProgress => ({\n  name: 'a.png', state: 'reading', percent: 0, activity: '', found: { tags: 0, walls: 0, openings: 0, slabs: 0 }, ...over,\n});\n\ndescribe('Progress', () => {\n  it('shows the overall percent and what Gemma is reading on each sheet', async () => {\n    TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: { defaults: () => of({ rates: {}, norms: {} }) } }] });\n    TestBed.inject(Store).job.set({\n      status: 'running', project: null, error: '',\n      sheets: [\n        sheet({ state: 'done', percent: 100, activity: 'Read' }),\n        sheet({\n          name: 'b.png', percent: 52, activity: 'Reading walls: W1, 9000 mm',\n          found: { tags: 6, walls: 1, openings: 0, slabs: 0 },\n        }),\n      ],\n    });\n    const fixture = TestBed.createComponent(Progress);\n    await fixture.whenStable();\n    const text = (fixture.nativeElement as HTMLElement).textContent!.replace(/\\s+/g, ' ');\n    expect(text).toContain('76%');\n    expect(text).toContain('1 of 2 sheets done');\n    expect(text).toContain('6 tags, 1 wall');\n    expect(text).toContain('Reading walls: W1, 9000 mm');\n    fixture.destroy();\n  });\n});\n","import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';\nimport { MatProgressBarModule } from '@angular/material/progress-bar';\nimport { SheetProgress } from '../models';\nimport { Store } from '../store';\n\n/** What Gemma is doing on every sheet, as it happens. */\n@Component({\n  selector: 'app-progress',\n  imports: [MatProgressBarModule],\n  changeDetection: ChangeDetectionStrategy.OnPush,\n  templateUrl: './progress.html',\n  styleUrl: './progress.scss',\n})\nexport class Progress {\n  private readonly store = inject(Store);\n  private readonly started = Date.now();\n  protected readonly seconds = signal(0);\n\n  protected readonly sheets = computed(() => this.store.job()?.sheets ?? []);\n  protected readonly finished = computed(\n    () => this.sheets().filter((s) => s.state === 'done' || s.state === 'failed').length,\n  );\n  protected readonly percent = computed(() => {\n    const sheets = this.sheets();\n    return sheets.length ? Math.round(sheets.reduce((sum, s) => sum + s.percent, 0) / sheets.length) : 0;\n  });\n  protected readonly clock = computed(\n    () => `${Math.floor(this.seconds() / 60)}:${String(this.seconds() % 60).padStart(2, '0')}`,\n  );\n\n  constructor() {\n    const timer = setInterval(() => this.seconds.set(Math.floor((Date.now() - this.started) / 1000)), 1000);\n    inject(DestroyRef).onDestroy(() => clearInterval(timer));\n  }\n\n  /** e.g. \"3 tags, 5 walls\"; empty until something has been read. */\n  protected found({ found }: SheetProgress): string {\n    const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);\n    return [\n      ...count(found.tags, 'tag', 'tags'),\n      ...count(found.walls, 'wall', 'walls'),\n      ...count(found.openings, 'opening', 'openings'),\n      ...count(found.slabs, 'slab', 'slabs'),\n    ].join(', ');\n  }\n}\n","<div class=\"overall\">\n  <p class=\"percent\">{{ percent() }}%</p>\n  <div>\n    <p aria-live=\"polite\"><strong>\n      @if (sheets().length) { {{ finished() }} of {{ sheets().length }} {{ sheets().length === 1 ? 'sheet' : 'sheets' }} done } @else { Uploading }\n    </strong></p>\n    <p class=\"hint\">{{ clock() }} so far. Keep this page open.</p>\n  </div>\n</div>\n<mat-progress-bar aria-label=\"All sheets\" [mode]=\"sheets().length ? 'determinate' : 'indeterminate'\" [value]=\"percent()\" />\n\n<ul>\n  @for (sheet of sheets(); track sheet.name) {\n    <li [class]=\"sheet.state\">\n      <div class=\"line\">\n        <span class=\"name\">{{ sheet.name }}</span>\n        <span class=\"found\">{{ found(sheet) }}</span>\n      </div>\n      <p class=\"activity\">{{ sheet.activity }}</p>\n      @if (sheet.state === 'reading') {\n        <mat-progress-bar [attr.aria-label]=\"sheet.name\" [value]=\"sheet.percent\" />\n      }\n    </li>\n  }\n</ul>\n"],"file":"/src/app/progress/progress.spec.ts"}

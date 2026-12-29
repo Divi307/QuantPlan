@@ -1,0 +1,47 @@
+<h2>Cost</h2>
+@if (store.costError()) {
+  <p class="alert" role="alert">{{ store.costError() }}</p>
+}
+@if (store.boq(); as boq) {
+  <div class="sheet">
+    <div class="bill">
+      <h3>Bill of Quantities</h3>
+      @if (boq.items.length) {
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th>Item</th><th class="num">Quantity</th><th>Unit</th><th class="num rate">Rate</th><th class="num">Amount</th></tr></thead>
+            <tbody>
+              @for (i of boq.items; track i.item) {
+                <tr>
+                  <td>{{ i.item }}</td>
+                  <td class="num">{{ i.qty | number: '1.0-3' }}</td>
+                  <td>{{ unit(i.unit) }}</td>
+                  <td class="num rate">{{ i.rate | rupees }}</td>
+                  <td class="num">{{ i.amount | rupees }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="hint">Nothing to price yet. Add a wall, door, window or slab above.</p>
+      }
+      <details>
+        <summary>Building norms used</summary>
+        <table class="data">
+          <tbody>
+            @for (n of norms(); track n.name) { <tr><td>{{ n.name }}</td><td class="num">{{ n.value }}</td></tr> }
+          </tbody>
+        </table>
+        <p class="hint">Doors and windows are deducted at the thickness of the thickest wall in the project.</p>
+      </details>
+    </div>
+
+    <dl class="block">
+      @for (b of breakdown(); track b.name) {
+        <div><dt>{{ b.name }}</dt><dd>{{ b.value | number: '1.3-3' }} {{ b.unit }}</dd></div>
+      }
+      <div class="total" aria-live="polite"><dt>Total cost</dt><dd>{{ boq.total_cost | rupees }}</dd></div>
+    </dl>
+  </div>
+}
