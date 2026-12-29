@@ -1,0 +1,71 @@
+{
+  "kind": "cad",
+  "wall_segments": [
+    {
+      "label": "W1",
+      "length_mm": 4500
+    },
+    {
+      "label": "W1",
+      "length_mm": 6000
+    },
+    {
+      "label": "W1",
+      "length_mm": 10500
+    },
+    {
+      "label": "W1",
+      "length_mm": 7500
+    },
+    {
+      "label": "W1",
+      "length_mm": 7500
+    },
+    {
+      "label": "W2",
+      "length_mm": 7500
+    },
+    {
+      "label": "W2",
+      "length_mm": 6000
+    }
+  ],
+  "wall_length_mm_per_label": {
+    "W1": 36000,
+    "W2": 13500
+  },
+  "opening_counts": {
+    "D1": 2,
+    "D2": 2,
+    "WN1": 4
+  },
+  "slabs": [
+    {
+      "label": "S1",
+      "length_mm": 10500,
+      "width_mm": 7500
+    }
+  ],
+  "label_types": {
+    "W1": {
+      "type": "wall",
+      "wall_kind": "external"
+    },
+    "W2": {
+      "type": "wall",
+      "wall_kind": "internal"
+    },
+    "D1": {
+      "type": "door"
+    },
+    "D2": {
+      "type": "door"
+    },
+    "WN1": {
+      "type": "window"
+    },
+    "S1": {
+      "type": "slab"
+    }
+  }
+}

@@ -1,19 +1,19 @@
 # Drawing Quantity & Cost Tool: Build Plan
 
-> **For the agent building this:** start from an empty repo and work through Tasks 1–10 in order, in one run.
-> Each task ends with a check and a commit. Tick the boxes as you go. With the superpowers skills
-> installed, use `executing-plans`.
+> **For the agent building this:** Tasks 1–8 (the backend) are done. On 2026-12-29 the Streamlit frontend was
+> replaced by Angular and the deployment target became Docker on Azure: Tasks 9–12 are that change. The
+> Streamlit version is in git history (`348dea1`). Use `executing-plans`.
 
 **Goal:** a web app where the user uploads a building's drawings (images and/or PDFs) or photographs one,
 Gemma 4 reads them, and Python turns the reading into a Bill of Quantities (BOQ) with a cost in rupees.
 
 **Architecture:** a FastAPI backend sends each sheet to Gemma in its own call, checks the reading, lets Gemma
 re-look once if something is wrong, then merges all sheets into one project. Pure Python functions calculate
-quantities and cost. A one-file Streamlit frontend starts that backend inside its own process, so there is
-only one app to run and deploy.
+quantities and cost. Reading runs as a background job that the page polls. An Angular app is compiled to static
+files, which the same FastAPI process serves, so there is one Docker image and one port.
 
-**Tech stack:** Python 3.11+ (3.13 recommended), FastAPI, Pydantic v2, `google-genai`, Pillow, pypdfium2,
-Streamlit, pandas, pytest.
+**Tech stack:** Python 3.13, FastAPI, Pydantic v2, `google-genai`, Pillow, pypdfium2, pytest; Angular 22, Angular
+Material, SCSS, Vitest; Docker. Node is only used to build.
 
 **Context:** hackathon entry (HACKCEMBER 26, "Best Use of Gemma 4"), one developer. This file is the full
 spec; no other document is needed.
@@ -22,28 +22,29 @@ spec; no other document is needed.
 
 ## 1. What the user sees
 
-1. **Drawings.** Upload several images/PDFs or take a photo, then press **Read drawings**. Nothing else is on
-   the page until Gemma has answered. Each sheet then gets a card: thumbnail, kind of sheet, Gemma's summary,
-   the agent's steps and a link to the image.
+1. **Drawings.** Drop images or PDFs, or take a photo on a phone, then press **Read drawings**. Each sheet shows
+   its progress. Then the drawing appears beside what Gemma read from it, and every reading can be corrected.
 2. **Rates.** One table of prices, prefilled. Press **Calculate cost**.
-3. **Results.** Left: everything Gemma read, editable. Right: total, BOQ, fixed building norms, breakdown.
-   Any edit updates the cost at once, with no new Gemma call.
+3. **Cost.** Total, Bill of Quantities, fixed building norms and the breakdown. Any later edit updates the cost at
+   once, with no new Gemma call.
 
 The user never sets up tags and never edits norms.
 
 ## 2. Global constraints (apply to every task)
 
-- **Gemma only**, through the Gemini API (`google-genai`). Default model `gemma-4-31b-it`, fallback
-  `gemma-4-26b-a4b-it`. No `gemini-*` model or other company's model anywhere; breaking this disqualifies the entry.
+- **Gemma only**, through the Gemini API (`google-genai`). Default model `gemma-4-26b-a4b-it`, alternative
+  `gemma-4-31b-it` (slower). No `gemini-*` model or other company's model anywhere; breaking this disqualifies the entry.
 - The model name is set in one place, `GEMMA_MODEL` in `backend/app/config.py`. The app refuses to start if it
   doesn't begin with `gemma-`.
 - **Gemma reads, Python calculates.** Gemma never returns an area, volume, quantity or cost it worked out itself.
 - Lengths come from dimension text written on the drawing, never from measuring pixels.
-- `GEMINI_API_KEY` lives only in `backend/.env` (gitignored) or Streamlit secrets. Never commit it, print it or
+- `GEMINI_API_KEY` lives only in `backend/.env` (gitignored) or, when deployed, an Azure secret. Never commit it, print it or
   send it to the browser.
 - Norms are fixed. A request that contains norms is rejected with 422.
 - Limits: 15 MB per file, 30 sheets per request, 3 Gemma calls at a time, image long side at most 2000 px.
-- No database. Caches are in memory and disappear on restart.
+- No database. Caches, jobs and previews are in memory and disappear on restart, so run exactly one container
+  replica with one worker.
+- No request may run for minutes: Azure's web front end cuts requests off after about 4 minutes.
 - Automated tests never call the real API.
 
 ## 3. Rules for the single run
@@ -52,18 +53,16 @@ The user never sets up tags and never edits norms.
   simplest option and list it in the final report.
 - Write each task's tests first, see them fail, then implement. Don't start a task while the previous one fails.
 - Never change an expected number in a test to make it pass. The numbers are worked out by hand; fix the code.
-- **If there is no `GEMINI_API_KEY`:** finish Tasks 1–10 anyway (nothing in them needs it) and report that
+- **If there is no `GEMINI_API_KEY`:** finish all tasks anyway (nothing in them needs it) and report that
   live reading is untested.
 - Section 5 needs a person (key, real photos, deployment). Don't attempt or fake it; list it as remaining.
 
 ### Files to create
 
 ```
-.gitignore   README.md
-.streamlit/config.toml              static file serving (used when run from the repo root / deployed)
-.devcontainer/devcontainer.json     optional Codespaces setup
+.gitignore   .dockerignore   README.md   Dockerfile
 backend/
-  requirements.txt   pytest.ini   .env.example
+  requirements.txt   requirements-dev.txt   pytest.ini   .env.example
   app/
     config.py        model name, key, paths, limits
     schemas.py       all JSON shapes
@@ -72,17 +71,23 @@ backend/
     prompts.py       the two Gemma prompts
     gemma_client.py  every Gemma call: image prep, retries, JSON parsing, cache, logs
     agent.py         read -> check -> re-look -> verify
-    main.py          4 HTTP routes, PDF splitting, parallel sheets
+    sheets.py        uploads -> sheets: PDF splitting, limits, previews
+    jobs.py          background reading jobs, 3 Gemma calls at a time
+    progress.py      streamed reply -> live progress per sheet (pure)
+    main.py          HTTP routes, serves the built frontend
     defaults/        rates.json  norms.json  standard_sizes.json
   tests/             test_calc.py  test_labels.py  test_agent.py  test_api.py
   scripts/           make_samples.py  feasibility_test.py
   samples/           generated drawings + *.truth.json
-frontend_streamlit/
-  streamlit_app.py   requirements.txt   .streamlit/config.toml
+frontend/            Angular app
+  proxy.conf.json    sends API calls to port 8000 during development
+  src/styles.scss    palette, font, Material theme
+  src/app/
+    models.ts  api.ts  store.ts  rupees.ts
+    upload/  readings/  rates/  cost/      one component each
 ```
 
-`app/` has no `__init__.py`; `pytest.ini` sets the path. Never name the Streamlit file `app.py`: `import app`
-would then find it instead of the backend package.
+`app/` has no `__init__.py`; `pytest.ini` sets the path.
 
 ---
 
@@ -93,9 +98,9 @@ would then find it instead of the backend package.
 **Produces:** `config.GEMMA_MODEL`, `GEMINI_API_KEY`, `ENABLE_THINKING`, `MAX_IMAGE_SIDE_PX`, `BACKEND_DIR`,
 `LOG_DIR`, `DEFAULTS_DIR`, `CORS_ORIGINS`.
 
-- [ ] `git init` if needed. `.gitignore`: `__pycache__/`, `.pytest_cache/`, `backend/.venv/`, `backend/.env`,
-  `backend/logs/`, `frontend_streamlit/.venv/`, `frontend_streamlit/static/sheets/`.
-- [ ] `backend/requirements.txt`:
+- [x] `git init` if needed. `.gitignore`: `__pycache__/`, `.pytest_cache/`, `backend/.venv/`, `backend/.env`,
+  `backend/logs/`, `node_modules/`, `frontend/dist/`, `frontend/.angular/`.
+- [x] `backend/requirements.txt`:
 
 ```
 fastapi==0.165.1
@@ -105,33 +110,13 @@ google-genai==3.7.0
 pillow==13.0.0
 python-multipart==0.0.34
 python-dotenv==1.2.4
-pytest==9.2.0
-httpx==0.29.0
 pypdfium2==5.15.2
 ```
 
-- [ ] `frontend_streamlit/requirements.txt` (includes the backend packages, because the backend runs inside the app):
-
-```
-streamlit==1.68.0
-requests==2.34.2
-pandas==3.1.2
-# backend (runs inside the Streamlit app when API_URL is not set)
-fastapi==0.165.1
-uvicorn==0.55.0
-pydantic==2.14.4
-google-genai==3.7.0
-pillow==13.0.0
-python-multipart==0.0.34
-python-dotenv==1.2.4
-pypdfium2==5.15.2
-```
-
-- [ ] `backend/pytest.ini`: section `[pytest]` with `testpaths = tests` and `pythonpath = .`
-- [ ] `backend/.env.example`: the single line `GEMINI_API_KEY=your-key-here`. Placeholder only.
-- [ ] The same `config.toml` in both `.streamlit/` and `frontend_streamlit/.streamlit/`: section `[server]` with
-  `enableStaticServing = true`.
-- [ ] `backend/app/defaults/rates.json` (placeholder prices in rupees, the only values the user can change):
+- [x] `backend/requirements-dev.txt`: `-r requirements.txt`, `pytest==9.2.0`, `httpx==0.29.0`.
+- [x] `backend/pytest.ini`: section `[pytest]` with `testpaths = tests` and `pythonpath = .`
+- [x] `backend/.env.example`: the single line `GEMINI_API_KEY=your-key-here`. Placeholder only.
+- [x] `backend/app/defaults/rates.json` (placeholder prices in rupees, the only values the user can change):
 
 ```json
 {
@@ -145,7 +130,7 @@ pypdfium2==5.15.2
 }
 ```
 
-- [ ] `backend/app/defaults/norms.json` (fixed):
+- [x] `backend/app/defaults/norms.json` (fixed):
 
 ```json
 {
@@ -160,7 +145,7 @@ pypdfium2==5.15.2
 }
 ```
 
-- [ ] `backend/app/defaults/standard_sizes.json` (used when a size isn't written on the drawing):
+- [x] `backend/app/defaults/standard_sizes.json` (used when a size isn't written on the drawing):
 
 ```json
 {
@@ -172,29 +157,29 @@ pypdfium2==5.15.2
 }
 ```
 
-- [ ] `backend/app/config.py`: load `backend/.env` with `load_dotenv` (real environment variables win), then:
+- [x] `backend/app/config.py`: load `backend/.env` with `load_dotenv` (real environment variables win), then:
 
 | Name | Value |
 |---|---|
-| `GEMMA_MODEL` | env `GEMMA_MODEL_OVERRIDE`, default `gemma-4-31b-it`; `RuntimeError` if it doesn't start with `gemma-` |
+| `GEMMA_MODEL` | env `GEMMA_MODEL_OVERRIDE`, default `gemma-4-26b-a4b-it`; `RuntimeError` if it doesn't start with `gemma-` |
 | `GEMINI_API_KEY` | env, default `""` |
 | `ENABLE_THINKING` | env equals `true`, default off |
 | `MAX_IMAGE_SIDE_PX` | `2000` |
 | `BACKEND_DIR`, `LOG_DIR`, `DEFAULTS_DIR` | `backend/`, `backend/logs`, `backend/app/defaults` |
-| `CORS_ORIGINS` | `["http://localhost:5173"]` plus env `FRONTEND_ORIGIN` if set (only matters for a separate browser frontend) |
+| `CORS_ORIGINS` | `["http://localhost:4200"]` plus env `FRONTEND_ORIGIN` if set (only matters for a separate browser frontend) |
 
-- [ ] Create one virtual environment for everything (Windows shown; on macOS/Linux use `.venv/bin/python`):
+- [x] Create the virtual environment (Windows shown; on macOS/Linux use `.venv/bin/python`), from `backend/`:
 
 ```
-python -m venv frontend_streamlit/.venv
-frontend_streamlit/.venv/Scripts/python -m pip install -r backend/requirements.txt -r frontend_streamlit/requirements.txt
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements-dev.txt
 ```
 
 Below, `PY` means that environment's Python, by absolute path.
 
-- [ ] **Check**, from `backend/`: `PY -c "from app import config; print(config.GEMMA_MODEL)"` prints
-  `gemma-4-31b-it`. With `GEMMA_MODEL_OVERRIDE=other-model` it raises `RuntimeError`.
-- [ ] Commit: `chore: project setup and defaults`
+- [x] **Check**, from `backend/`: `PY -c "from app import config; print(config.GEMMA_MODEL)"` prints
+  `gemma-4-26b-a4b-it`. With `GEMMA_MODEL_OVERRIDE=other-model` it raises `RuntimeError`.
+- [x] Commit: `chore: project setup and defaults`
 
 ### Task 2: Data shapes (`schemas.py`)
 
@@ -220,8 +205,8 @@ Below, `PY` means that environment's Python, by absolute path.
 
 `sheet` is set by Python when merging; Gemma never writes it.
 
-- [ ] **Check**, from `backend/`: `PY -c "import app.schemas"` succeeds.
-- [ ] Commit: `feat: data shapes`
+- [x] **Check**, from `backend/`: `PY -c "import app.schemas"` succeeds.
+- [x] Commit: `feat: data shapes`
 
 ### Task 3: Quantity and cost engine (`calc.py`)
 
@@ -247,7 +232,7 @@ Below, `PY` means that environment's Python, by absolute path.
 
 Read the numbers from `norms.json`; don't hard-code them.
 
-- [ ] **Write `tests/test_calc.py`** with default rates and these tags: W1 wall 230 thick, 3000 high; W2 wall
+- [x] **Write `tests/test_calc.py`** with default rates and these tags: W1 wall 230 thick, 3000 high; W2 wall
   115, 3000; D1 door 900×2100; D2 door 750×2100; WN1 window 1200×1200; S1 slab 125 thick.
   "Base walls" = W1 5000, W1 4000, W2 3000.
 
@@ -264,9 +249,9 @@ Read the numbers from `norms.json`; don't hard-code them.
   How 74135.40 is made up: bricks 3023×8 = 24184; cement 29×400 = 11600; sand 2.773×1800 = 4991.40;
   aggregate 2.1×1600 = 3360; steel 200×65 = 13000; doors 2×6000 = 12000; windows 1×5000 = 5000.
 
-- [ ] Implement `calc.py`.
-- [ ] **Check**, from `backend/`: `PY -m pytest tests/test_calc.py -q` → 7 passed.
-- [ ] Commit: `feat: quantity and cost engine`
+- [x] Implement `calc.py`.
+- [x] **Check**, from `backend/`: `PY -m pytest tests/test_calc.py -q` → 7 passed.
+- [x] Commit: `feat: quantity and cost engine`
 
 ### Task 4: Tags and merging (`labels.py`)
 
@@ -287,7 +272,7 @@ Read the numbers from `norms.json`; don't hard-code them.
 - Needed fields: wall = material, thickness, height; door/window = width, height; slab = thickness. Keep Gemma's
   value unless it is null, empty or 0; otherwise use the standard size and add the field name to `assumed`.
 
-- [ ] **Write `tests/test_labels.py`:**
+- [x] **Write `tests/test_labels.py`:**
 
 | Test | Checks |
 |---|---|
@@ -297,9 +282,9 @@ Read the numbers from `norms.json`; don't hard-code them.
 | `test_tags_gemma_forgot_to_describe_are_guessed` | EXT in walls, D and WN in openings, S in slabs → wall, door, window, slab, each with `type` in `assumed` |
 | `test_schedule_sheet_fills_sizes_for_plan_sheet` | `plan.jpg` (D1×2, no size, warning "blurry corner") + `schedule.jpg` (D1 750×2100) → width 750, opening's `sheet` is `plan.jpg`, warnings `["plan.jpg: blurry corner"]`, D1 `assumed == []` |
 
-- [ ] Implement `labels.py`.
-- [ ] **Check:** `PY -m pytest tests/test_labels.py -q` → 5 passed.
-- [ ] Commit: `feat: merge sheets and fill standard sizes`
+- [x] Implement `labels.py`.
+- [x] **Check:** `PY -m pytest tests/test_labels.py -q` → 5 passed.
+- [x] Commit: `feat: merge sheets and fill standard sizes`
 
 ### Task 5: Prompts and Gemma client (`prompts.py`, `gemma_client.py`)
 
@@ -308,7 +293,7 @@ Read the numbers from `norms.json`; don't hard-code them.
 `gemma_client.review(image_bytes, previous: ExtractionResult, problems: list[str]) -> ReviewResult`;
 `gemma_client.timed_extract(image_bytes) -> tuple[ExtractionResult, float]` (uncached, with seconds).
 
-- [ ] **Create `prompts.py` with exactly this content.** The wording is what decides reading accuracy; don't rephrase it.
+- [x] **Create `prompts.py` with exactly this content.** The wording is what decides reading accuracy; don't rephrase it.
 
 ````python
 """
@@ -369,7 +354,7 @@ STEP 1 - LABELS. Find every tag written on the drawing that names a building ele
     line = wall; at an opening with a door swing arc = door; at an opening drawn with
     thin parallel lines = window; inside the plan naming a roof/floor slab = slab.
   - "wall_kind" (walls only): "external" for the outer boundary walls, "internal"
-    for walls inside the building.
+    for walls inside the building. Every wall tag needs one of the two; never null.
   - Sizes ("thickness_mm", "height_mm", "width_mm", "material"): fill them ONLY if they
     are WRITTEN on the drawing, e.g. a door/window schedule ("D1 900x2100"), a legend,
     or a note ("all external walls 230 thk", "floor height 3.0 m"). Otherwise null.
@@ -384,10 +369,16 @@ DIMENSION TEXT WRITTEN ON THE DRAWING for that segment.
   - Convert to millimetres for "length_mm" (4.5 m -> 4500; 15'-0" -> 4572).
   - NEVER estimate a length from how long the line looks.
   - Report each physical wall segment exactly once.
+  - Each segment is its own entry, even when another has the same tag and the same length.
+    A rectangular building has at least 4 outer entries: top, right, bottom and left. Two
+    outer walls of 9000 and two of 6000 are FOUR entries, not two.
+  - Go around the outside of the building first, wall by wall. Then list every wall inside
+    the building that divides rooms, using the dimension drawn beside it.
   - If no dimension text is readable for a segment, leave it out and add a warning
     saying which wall it was.
 
 STEP 3 - DOORS and WINDOWS. Count how many times each door/window tag appears.
+Only door and window tags go in "openings", never wall tags.
 Report one entry per tag with its total "count".
 
 STEP 4 - SLABS. For each slab tag, report the overall length and width in mm from the
@@ -439,7 +430,7 @@ YOUR EARLIER READING:
 """
 ````
 
-- [ ] **Create `gemma_client.py`:**
+- [x] **Create `gemma_client.py`:**
   1. **Client:** created once, on first use. Read the key from the environment *at call time*, then fall back to
      `config.GEMINI_API_KEY`, so a key added after startup works. No key → `RuntimeError` naming `GEMINI_API_KEY`
      and `backend/.env`.
@@ -450,19 +441,20 @@ YOUR EARLIER READING:
   4. **Busy servers** (`errors.ServerError`, 5xx): wait 5, 15, then 30 s between tries, then raise. The free
      endpoint is often busy, so this is essential.
   5. **`errors.ClientError` with code 400** while JSON mode or thinking is on: switch both off for the rest of the
-     process and call again with the prompt alone. Raise other client errors.
+     process and call again with the prompt alone. For a 429, wait as long as the API asks (at most 65 s, 4 times;
+     not for a daily limit). Raise other client errors.
   6. **Parse:** strip code fences, keep the text from the first `{` or `[` to the last `}` or `]`, `json.loads`,
      `model_validate`. If invalid, ask once more with the error (first 1000 characters) appended. Invalid twice → `ValueError`.
   7. **Log** every raw reply to `backend/logs/<timestamp>_<kind>_attempt<n>.txt`. Never log the key.
   8. **Cache** `extract` results by SHA-256 of the image bytes.
-- [ ] **Check without a key**, from `backend/`:
+- [x] **Check without a key**, from `backend/`:
 
 ```
 PY -c "from app.prompts import extraction_prompt as e, review_prompt as r; assert 'STEP 5 - SUMMARY' in e(); assert '1. x' in r('{}', ['x'])"
 PY -c "from app.gemma_client import strip_to_json as s; assert s('Sure: {\"a\":1} done') == '{\"a\":1}'"
 ```
 
-- [ ] Commit: `feat: Gemma prompts and client`
+- [x] Commit: `feat: Gemma prompts and client`
 
 ### Task 6: The agent loop (`agent.py`)
 
@@ -478,6 +470,7 @@ PY -c "from app.gemma_client import strip_to_json as s; assert s('Sure: {\"a\":1
 - With exactly one slab that has length and width: walls not marked internal should add up to 2 × (L + W) within
   **12%**. If not, a problem giving both numbers (`has a perimeter of 30.00 m`). This catches missed and
   double-counted walls.
+- A wall tag without inside/outside, or a wall or slab tag counted as an opening → a problem.
 - Confidence below **0.5** → a problem; list at most 5 of these.
 
 **`read_sheet`** (at most one re-look, because a call can take minutes):
@@ -494,7 +487,7 @@ PY -c "from app.gemma_client import strip_to_json as s; assert s('Sure: {\"a\":1
 4. Add remaining problems to the warnings as `Check: <problem>`. Cache by (image SHA-256, `review`). Use
    `model_copy`; never change a cached reading.
 
-- [ ] **Write `tests/test_agent.py`** with a fake Gemma and `_cache` cleared before each test. GOOD = outer W1 walls
+- [x] **Write `tests/test_agent.py`** with a fake Gemma and `_cache` cleared before each test. GOOD = outer W1 walls
   9000, 6000, 9000, 6000, inner W2 6000, slab S1 9000×6000. MISSED = GOOD without its first wall.
 
 | Test | Checks |
@@ -507,11 +500,11 @@ PY -c "from app.gemma_client import strip_to_json as s; assert s('Sure: {\"a\":1
 | `test_agent_rejects_a_fix_that_is_worse` | fix adds undescribed D9 → no openings kept, last step contains `more problems`, a `Check:` warning exists |
 | `test_failed_relook_keeps_first_reading` | review raises `503 UNAVAILABLE` → 4 walls, last step contains `503` |
 
-- [ ] Implement `agent.py`.
-- [ ] **Check:** `PY -m pytest tests/test_agent.py -q` → 7 passed.
-- [ ] Commit: `feat: agent loop with checker and re-look`
+- [x] Implement `agent.py`.
+- [x] **Check:** `PY -m pytest tests/test_agent.py -q` → 7 passed.
+- [x] Commit: `feat: agent loop with checker and re-look`
 
-### Task 7: API (`main.py`)
+### Task 7: API (`main.py`) — `/read` was replaced by a job in Task 9
 
 **Consumes:** `agent.read_sheet`, `merge_sheets`, `resolve_labels`, `compute_boq`. **Produces:** `app`, `load_default_rates()`.
 
@@ -530,7 +523,7 @@ PY -c "from app.gemma_client import strip_to_json as s; assert s('Sure: {\"a\":1
 - A failed sheet → `Sheet(ok=False, error=<first 300 characters>)`, and the rest continue. All failed → 502.
 - Make `/read` a plain `def`, so FastAPI runs it in a worker thread. Add `CORSMiddleware` with `CORS_ORIGINS`.
 
-- [ ] **Write `tests/test_api.py`** using `TestClient` and a fake `extract` that returns the Task 3 full example with no
+- [x] **Write `tests/test_api.py`** using `TestClient` and a fake `extract` that returns the Task 3 full example with no
   sizes written (W1 external, W2 internal) and raises `503 UNAVAILABLE` for the bytes `b"busy"`. The fake `review`
   answers `kept` with one note. Clear `agent._cache` before each test.
 
@@ -545,13 +538,13 @@ PY -c "from app.gemma_client import strip_to_json as s; assert s('Sure: {\"a\":1
 | `test_norms_are_not_user_input` | `norms` inside rates → 422; empty rates → 422; `/defaults` shows 500 bricks per m³ |
 | `test_each_sheet_has_summary_and_agent_log` | kind `floor_plan`; steps start Read, Check, Re-look; with `review=false` the last step starts `Re-look: turned off` |
 
-- [ ] Implement `main.py`.
-- [ ] **Check:** `PY -m pytest -q` → **27 passed**.
-- [ ] Commit: `feat: API routes`
+- [x] Implement `main.py`.
+- [x] **Check:** `PY -m pytest -q` → **27 passed**.
+- [x] Commit: `feat: API routes`
 
 ### Task 8: Sample drawings and accuracy test (`scripts/`)
 
-- [ ] **`make_samples.py`** draws plans with Pillow and writes `<name>.truth.json` from the same data, so the truth can't
+- [x] **`make_samples.py`** draws plans with Pillow and writes `<name>.truth.json` from the same data, so the truth can't
   be wrong. Coordinates are mm, y downwards, 0.12 px per mm, 1400 mm margin. A wall is
   `(x1, y1, x2, y2, tag, side for the dimension, side for the tag)`; an opening is `(wall index, position 0–1 along it, tag)`:
 
@@ -626,141 +619,107 @@ PLANS = {
   - Truth keys: `wall_segments`, `wall_length_mm_per_label`, `opening_counts`, `slabs`, `label_types`, `kind` (`cad` or `scan`).
   - Also write `plan_v1_scan.jpg` and `plan_v3_scan.jpg`: grey, rotated 1.5–3°, scaled to 80%, blurred 0.9, noisy,
     low contrast, JPEG quality 55, with a fixed random seed.
-- [ ] **`feasibility_test.py`** makes real Gemma calls on every image that has a truth file. Options: `--runs` (default 2),
+- [x] **`feasibility_test.py`** makes real Gemma calls on every image that has a truth file. Options: `--runs` (default 2),
   `--only <names>`, `--parallel` (default 4). It uses `timed_extract` and records errors without stopping.
   - A run passes if each wall tag's total length is within ±5%, every opening count is exact and every tag type
     (and inside/outside) is right. Also report exact dimensions read, slab area error, time, and whether runs agree.
   - Verdict from the first run of each `cad` sample: **GO** at 80% or more passing, else NO-GO; if any of those calls
     failed, ERROR and not a verdict. Write `FEASIBILITY.md` and `backend/logs/feasibility_results.json`.
-- [ ] **Check:** `PY scripts/make_samples.py` writes 6 images and 6 truth files. Open `plan_v1.png` and confirm tags and
+- [x] **Check:** `PY scripts/make_samples.py` writes 6 images and 6 truth files. Open `plan_v1.png` and confirm tags and
   dimensions are readable. `plan_v1` truth: W1 30000, W2 6000; D1 1, D2 1, WN1 3; slab 9000×6000.
   `PY scripts/feasibility_test.py --help` works.
 - [ ] **Only if a key is set:** `PY scripts/feasibility_test.py --only plan_v1 --runs 1`. Expect roughly 20–200 s per call.
-- [ ] Commit: `feat: sample drawings and accuracy test`
+- [x] Commit: `feat: sample drawings and accuracy test`
 
-### Task 9: Frontend (`frontend_streamlit/streamlit_app.py`)
+### Task 9: Reading as a background job
 
-**Consumes:** the Task 7 routes, over HTTP only. One page, `layout="wide"`, title `Drawing quantity & cost`.
+**Consumes:** `agent.read_sheet`, `merge_sheets`, `resolve_labels`.
+**Produces:** `sheets.split(files) -> list[SheetImage]` (`name`, `data`); `sheets.save_preview(data) -> str`;
+`sheets.get_preview(id) -> bytes | None`; `jobs.start(images, review) -> str`; `jobs.get(id) -> ReadJob | None`;
+`gemma_client.check_key()`.
 
-**Startup**
-- On every run, copy `GEMINI_API_KEY` from `st.secrets` (top level or inside any section) to the environment. Ignore a
-  missing secrets file.
-- If env `API_URL` is set, use that backend. Otherwise a `@st.cache_resource` function puts `backend/` on `sys.path`, runs
-  `uvicorn.run(app)` in a daemon thread on `127.0.0.1:8765`, and waits up to 10 s for `/health`.
-- Load `/defaults` (cached). Show the backend's `detail` text for errors, and a clear message if it can't be reached.
-
-**Step 1, drawings**
-- `st.segmented_control`: "Upload files" (`st.file_uploader`, multiple, png/jpg/jpeg/pdf) or "Take a photo" (`st.camera_input`).
-- Toggle, on by default: "Let Gemma double-check sheets that look wrong" → the `review` field.
-- **Read drawings**: primary, `key="read"`, disabled with no files. Post to `/read` with a 1800 s timeout inside a spinner
-  that says to allow 1–3 min per 3 sheets. Store `project`, and add 1 to `version`, which is part of every results
-  editor's key so old edits don't carry over.
-- `st.stop()` until there is a project. Then show "Read X of Y sheets: T tags, W wall segments"; failed sheets with
-  their errors and how to retry; and Gemma's notes in a collapsed expander.
-- **"What Gemma saw, sheet by sheet":** a card per sheet with thumbnail, kind, summary, an "Agent steps" expander and a
-  source link. Save each sheet to `frontend_streamlit/static/sheets/<first 24 characters of its SHA-256>.<png|jpg>`
-  (PDF pages rendered at 1600 px), served at `/app/static/sheets/...`. Anyone with a link can open the image, but the
-  names can't be guessed.
-
-**Step 2, rates**
-- One `st.data_editor` with item and rate, prefilled; only the rate can be edited. Empty counts as 0.
-- **Calculate cost**, `key="calculate"`, sets `priced`. `st.stop()` until then; after that, rate edits apply at once.
-
-**Step 3, results** (columns 3:2)
-- Left, "What Gemma read": the tag table (type and inside/outside as dropdowns, sizes editable, "check" = the `assumed`
-  fields), then Walls, Doors & windows and Slabs with addable rows, a tag dropdown, ⚠ when confidence is below 0.7, and
-  read-only text on drawing, sheet, confidence and an "open image" link.
-- Right: total as `st.metric`, BOQ table, "Building norms used" (read-only, ratios as `1:6`), and "How it was
-  calculated" with the breakdown.
-- Rebuild the payload from the edited tables on every rerun and post it to `/quantities` through an `@st.cache_data`
-  function keyed by the JSON text.
-- Turn NaN into `None`. Hand-added rows: skip if there is no tag, length 0 if empty, text `(added by hand)`, confidence 1,
-  `count` as int. Never write an editor's output back into its own input.
-- Indian money format, hand-written: `1234567.5` → `₹12,34,567.50`. Give every table an `alt` text.
-
-- [ ] Implement `streamlit_app.py`.
-- [ ] **Check without Gemma.** Save this **outside the repo** as `ui_check.py`; it loads a ready-made project and runs the
-  real page and backend. Port 8765 must be free.
-
-```python
-import sys
-from streamlit.testing.v1 import AppTest
-at = AppTest.from_file(sys.argv[1], default_timeout=60).run()
-assert not at.exception, at.exception
-assert at.title[0].value == "Drawing quantity & cost"
-assert len(at.metric) == 0 and not at.subheader[1:], "nothing after step 1 before reading"
-size = lambda **k: {"assumed": [], **k}
-w = lambda l, n: {"label": l, "length_mm": n, "source_text": str(n), "confidence": 0.9, "sheet": "p.png"}
-at.session_state["project"] = {
-  "extraction": {"scale_note": "", "labels": {}, "warnings": [], "walls": [w("W1",5000), w("W1",4000), w("W2",3000)],
-    "openings": [{"label":"D1","count":2,"confidence":.9,"sheet":"p.png"},{"label":"WN1","count":1,"confidence":.9,"sheet":"p.png"}],
-    "slabs": [{"label":"S1","length_mm":5000,"width_mm":4000,"area_m2":None,"confidence":.9,"sheet":"p.png"}]},
-  "labels": {"W1": size(type="wall",wall_kind="external",material="brick",thickness_mm=230,height_mm=3000),
-    "W2": size(type="wall",wall_kind="internal",material="brick",thickness_mm=115,height_mm=3000),
-    "D1": size(type="door",width_mm=900,height_mm=2100), "WN1": size(type="window",width_mm=1200,height_mm=1200),
-    "S1": size(type="slab",thickness_mm=125)},
-  "sheets": [{"name":"p.png","ok":True,"error":"","kind":"floor_plan","summary":"Test.","steps":["Read: x"]}]}
-at.session_state["version"] = 1
-at.run(); assert not at.exception, at.exception
-assert len(at.metric) == 0, "no cost before Calculate"
-at.button(key="calculate").click().run()
-assert not at.exception, at.exception
-print(at.metric[0].value); assert at.metric[0].value == "₹74,135.40"
-print("UI OK")
-```
-
-  Run `PY ui_check.py <path to streamlit_app.py>` with `PYTHONIOENCODING=utf-8` → prints `₹74,135.40` and `UI OK`.
-  "Missing ScriptRunContext" warnings are harmless.
-
-- [ ] **Look at it:** `PY -m streamlit run streamlit_app.py` from `frontend_streamlit/`, open http://localhost:8501, confirm
-  the page shows only step 1, then stop the server. With a key, read `plan_v1.png`, calculate, edit one length and see the total change.
-- [ ] Commit: `feat: Streamlit frontend`
-
-### Task 10: Docs and final check
-
-- [ ] `README.md`: what it does, the Gemma-only statement, running locally (copy `.env.example` to `.env`, install,
-  `streamlit run streamlit_app.py`), running the backend separately with `API_URL`, tests, a table of what each file
-  does, the calculation rules, and the deployment steps from section 5.
-- [ ] `.devcontainer/devcontainer.json`: image `mcr.microsoft.com/devcontainers/python:1-3.13-bookworm`; install
-  `frontend_streamlit/requirements.txt`; start `streamlit run frontend_streamlit/streamlit_app.py`; forward port 8501.
-- [ ] **Final checks:**
-
-| Check | Expected |
+| Route | Output |
 |---|---|
-| `PY -m pytest -q` from `backend/` | 27 passed |
-| `ui_check.py` | `₹74,135.40`, `UI OK` |
-| `git grep -in "gemini-" -- backend` | no output |
-| `git ls-files` | no `backend/.env`, no logs, no `static/sheets` |
-| `git status --short` | clean after the last commit |
+| `POST /read` (unchanged input) | 202 `{"job_id"}`. Bad files and a missing key still fail at once: 400, 413, 500 |
+| `GET /jobs/{id}` | `ReadJob`: `status` (`running`/`done`/`failed`), `sheets: [{name, state, percent, activity, found}]` (state: `waiting`/`reading`/`done`/`failed`), `project`, `error`. Unknown id → 404 |
+| `GET /images/{id}` | A sheet's preview as PNG, long side at most 1600 px. Unknown id → 404 |
 
-- [ ] Commit: `docs: README and dev container`
-- [ ] **Final report:** what was built, the check results, any choices made, and what in section 5 remains. If live
-  Gemma reading wasn't run, say so plainly.
+- `Sheet` gains `image: str = ""`, the preview's id: random, so it can't be guessed.
+- Same-named files become `photo.jpg`, `photo.jpg (2)`. A damaged PDF → 400 naming the file.
+- Keep the newest 50 finished jobs and 200 previews; drop the oldest.
+- All sheets failed → job `failed`, with the errors.
+- If `frontend/dist/frontend/browser` exists (env `STATIC_DIR` overrides it), serve it at `/`, after the API routes.
+
+- [x] Change `test_api.py` to start a job and poll it. Expected numbers stay the same. Add:
+  `test_missing_key_fails_at_once`, `test_damaged_pdf_is_named`, `test_same_named_files_stay_apart`,
+  `test_preview_image_is_served`, `test_unknown_job_is_404`, `test_progress_is_reported_per_sheet`.
+- [x] Implement. **Check:** `PY -m pytest -q` → **33 passed**.
+- [x] Commit: `feat: read drawings in a background job`
+
+### Task 10: Angular frontend
+
+**Look:** calm drafting-office colours and one signature element: the cost is set in a **title block**, the ruled box in
+the corner of every engineering drawing. Everything else stays quiet. Font: Anek Latin (bundled, not from a CDN),
+with tabular figures in tables.
+
+| Token | Value | Use |
+|---|---|---|
+| `--film` | `#EEF3F4` | page background |
+| `--ink` | `#12355B` | text, header, title block rules |
+| `--teal` | `#1F6F8B` | buttons, links, focus |
+| `--brick` | `#B5482F` | total cost |
+| `--ochre` | `#E0A526` | "check this" marks, always with text or a symbol too |
+
+- `store.ts` holds all state as signals. It polls the job every second and tolerates 5 failed polls in a row.
+- After reading: drawing, summary and agent steps on the left; on the right tabs for walls, doors and windows, slabs
+  (rows of the selected sheet) and tags (whole project). Rows can be added and deleted.
+- Mark rows with confidence below 0.7, and sizes that were filled with standard values. Editing a size removes its mark.
+- Rates are editable; empty counts as 0. **Calculate cost** starts pricing; after that every edit is re-priced
+  (250 ms debounce, only the newest answer counts).
+- "Take a photo" uses the phone's camera through a file input, and only shows on touch devices.
+- Money uses Indian grouping: `1234567.5` → `₹12,34,567.50`.
+- Works at 390 px wide, with the keyboard, and with reduced motion.
+
+- [x] Tests (`npm test`): `rupees` formatting; the store builds the right `/quantities` payload after an edit; an
+  edited size leaves `assumed`; hand-added rows get the text `(added by hand)`; a new reading clears old edits.
+- [x] Implement. **Check:** `npm test` and `npm run build` pass; then read a sample in a browser, calculate, edit a
+  length and see the total change.
+- [x] Commit: `feat: Angular frontend`
+
+### Task 11: Docker
+
+- [x] `Dockerfile`: stage 1 `node:24-slim` runs `npm ci` and `npm run build`; stage 2 `python:3.13-slim` installs
+  `requirements.txt`, copies `backend/app` and the built frontend, runs as a non-root user, one uvicorn worker, port 8000.
+- [x] `.dockerignore`: `.env` files, environments, `node_modules`, builds, logs, tests, samples, `.git`.
+- [x] **Check:** the image builds; `/health` answers; `/` serves the page; `/quantities` gives 74135.40; no `.env` in the image.
+- [x] Commit: `feat: Docker image`
+
+### Task 12: Docs and final check
+
+- [x] `README.md`: what it does, the Gemma-only statement, running locally, Docker, tests, files, calculation rules, Azure steps.
+- [x] **Final checks:** 33 backend tests; frontend tests and build; `git grep -in "gemini-" -- backend frontend/src` has
+  no output; no `.env`, logs, `node_modules` or `dist` in git; clean status.
+- [x] Commit: `docs: README for Angular and Docker`
 
 ---
 
 ## 5. After the run (needs a person)
 
-1. **Key:** put the real key in `backend/.env`.
-2. **Accuracy:** add at least 5 phone photos of printed plans, 3 hand drawings and one 4–6 page PDF set (two floor
-   plans, a door/window schedule, an elevation). Write a truth file for each image; check the PDF set in the app. Run
-   `python scripts/feasibility_test.py --parallel 2`. If it isn't a GO, read `backend/logs/`, adjust the prompt, and re-run the failures with `--only`.
-3. **Check the PDF set in the app:** the schedule should fill the door sizes, and the elevation should add no walls.
-4. **Prices and norms:** replace the placeholder prices with current local ones, and check the norms against IS-code values.
-5. **Deploy** on Streamlit Community Cloud (free, and https, which the phone camera needs): push to GitHub → share.streamlit.io →
-   Create app → branch `main`, main file `frontend_streamlit/streamlit_app.py`, Python 3.13 → Secrets:
-   `GEMINI_API_KEY = "..."`. Don't set `API_URL`. Test the camera on a phone.
-6. **Before the demo:** open the app (it sleeps when unused) and read the demo drawings once, because every restart
-   empties the cache. Record a backup video.
+1. **Accuracy:** add at least 5 phone photos of printed plans, 3 hand drawings and one 4–6 page PDF set, with truth files
+   for the images. Run `python scripts/feasibility_test.py --parallel 2`. If it isn't a GO, read `backend/logs/`, adjust
+   the prompt, and re-run the failures with `--only`.
+2. **Check the PDF set in the app:** the schedule should fill the door sizes, and the elevation should add no walls.
+3. **Prices and norms:** replace the placeholder prices, and check the norms against IS-code values.
+4. **Deploy** to Azure Container Apps: push the image to a registry, create the app with external ingress on port 8000,
+   **minimum and maximum replicas both 1**, and `GEMINI_API_KEY` as a secret. Test the camera on a phone.
+5. **Before the demo:** read the demo drawings once, because every restart empties the cache. Record a backup video.
 
 ## 6. Known limits of this version
 
-Accepted for now. Don't fix them during the run; they are the first things to improve afterwards.
-
 | Limit | What happens |
 |---|---|
-| Two files with the same name (common with phone photos) | Both are counted, but rows and cards show the same name and link to only one of the images |
-| Damaged PDF | The whole request fails with a plain 500, not a per-sheet error |
-| Rate limit (429) | Not retried automatically, unlike 5xx; the sheet is reported as failed and can be re-sent |
+| Container restarts while reading | The job is lost; the user reads the drawings again |
+| No login | Anyone with the address can use the app, and the API key's quota |
+| Daily rate limit (429) | Not retried; the sheet is reported as failed. Short limits are waited out, up to 4 times |
 | Re-look fails because servers are busy | The first reading is cached, so reading again doesn't retry the re-look until a restart |
 | Same floor uploaded twice | Counted twice; the user has to delete the rows |
