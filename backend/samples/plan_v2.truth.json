@@ -50,6 +50,8 @@
       "width_mm": 6000
     }
   ],
+  "rooms": 3,
+  "columns": 0,
   "label_types": {
     "W1": {
       "type": "wall",

@@ -5,5 +5,13 @@
   "aggregate_per_m3": 1600.0,
   "steel_per_kg": 65.0,
   "door_per_nos": 6000.0,
-  "window_per_nos": 5000.0
+  "window_per_nos": 5000.0,
+  "filling_per_m3": 500.0,
+  "tile_per_m2": 500.0,
+  "paint_per_m2": 60.0,
+  "whitewash_per_m2": 7.0,
+  "wire_per_m": 20.0,
+  "conduit_per_m": 25.0,
+  "point_fittings_per_nos": 150.0,
+  "distribution_board_per_nos": 2500.0
 }

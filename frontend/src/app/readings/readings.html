@@ -64,7 +64,7 @@
       <mat-tab [label]="'Doors and windows (' + openings().length + ')'">
         <div class="scroll">
           <table class="data">
-            <thead><tr><th>Tag</th><th class="num">Count</th><th>Check</th><th></th></tr></thead>
+            <thead><tr><th>Tag</th><th class="num">Count</th><th>In wall</th><th>Check</th><th></th></tr></thead>
             <tbody>
               @for (row of openings(); track row.id) {
                 <tr>
@@ -74,10 +74,16 @@
                     </select>
                   </td>
                   <td><input class="field" type="number" min="0" step="1" aria-label="Count" [value]="row.count" (input)="store.updateRow('openings', row.id, { count: number($event) })" /></td>
+                  <td>
+                    <select class="field" aria-label="Wall it sits in" (change)="store.updateRow('openings', row.id, { wall: text($event) || null })">
+                      <option value="" [selected]="!row.wall">Not known</option>
+                      @for (tag of store.tagsFor('walls'); track tag) { <option [value]="tag" [selected]="tag === row.wall">{{ tag }}</option> }
+                    </select>
+                  </td>
                   <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
                   <td><button matButton type="button" (click)="store.removeRow('openings', row.id)" [attr.aria-label]="'Delete ' + row.label">Delete</button></td>
                 </tr>
-              } @empty { <tr><td colspan="4" class="hint">No doors or windows on this drawing.</td></tr> }
+              } @empty { <tr><td colspan="5" class="hint">No doors or windows on this drawing.</td></tr> }
             </tbody>
           </table>
         </div>
@@ -110,9 +116,55 @@
         <button matButton type="button" (click)="store.addRow('slabs')">Add a slab</button>
       </mat-tab>
 
+      <mat-tab [label]="'Columns (' + columns().length + ')'">
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th>Tag</th><th class="num">Count</th><th>Check</th><th></th></tr></thead>
+            <tbody>
+              @for (row of columns(); track row.id) {
+                <tr>
+                  <td>
+                    <select class="field" aria-label="Column tag" (change)="store.updateRow('columns', row.id, { label: text($event) })">
+                      @for (tag of options('columns', row.label); track tag) { <option [value]="tag" [selected]="tag === row.label">{{ tag || 'Choose' }}</option> }
+                    </select>
+                  </td>
+                  <td><input class="field" type="number" min="0" step="1" aria-label="Count" [value]="row.count" (input)="store.updateRow('columns', row.id, { count: number($event) })" /></td>
+                  <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
+                  <td><button matButton type="button" (click)="store.removeRow('columns', row.id)" [attr.aria-label]="'Delete column ' + row.label">Delete</button></td>
+                </tr>
+              } @empty { <tr><td colspan="4" class="hint">No columns on this drawing.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <button matButton type="button" (click)="store.addRow('columns')">Add a column</button>
+      </mat-tab>
+
+      <mat-tab [label]="'Rooms (' + rooms().length + ')'">
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th>Name</th><th>Check</th><th></th></tr></thead>
+            <tbody>
+              @for (row of rooms(); track row.id) {
+                <tr>
+                  <td><input class="field" type="text" aria-label="Room name" placeholder="No name" [value]="row.name" (input)="store.updateRow('rooms', row.id, { name: text($event) })" /></td>
+                  <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
+                  <td><button matButton type="button" (click)="store.removeRow('rooms', row.id)" [attr.aria-label]="'Delete room ' + row.name">Delete</button></td>
+                </tr>
+              } @empty { <tr><td colspan="3" class="hint">No rooms were read, so they are counted from the inner walls.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <button matButton type="button" (click)="store.addRow('rooms')">Add a room</button>
+        <label class="points">
+          Electrical points on the drawing
+          <input class="field" type="number" min="0" step="1" placeholder="None" [value]="store.electricalPoints()" (input)="store.setElectricalPoints(number($event))" />
+        </label>
+        <p class="hint">If this is empty, {{ pointsPerRoom() }} points for every room are used.</p>
+      </mat-tab>
+
       <mat-tab [label]="'Tags and sizes (' + tags().length + ')'">
         <p class="hint legend">
-          Tags and their sizes are shared by all drawings.
+          Tags and their sizes belong to {{ sheet()?.file }}{{ (sheet()?.pages ?? 1) > 1 ? ', and all its pages share them' : '' }}.
           @if (assumedCount()) { <span class="mark">Standard</span> means it was not written on the drawing, so a standard value is used. }
         </p>
         <div class="scroll">
@@ -152,3 +204,4 @@
     </mat-tab-group>
   </div>
 </div>
+<app-work />

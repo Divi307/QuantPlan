@@ -22,6 +22,8 @@
 .legend { margin-top: 1rem; }
 .num .mark { margin-top: 0.25rem; }
 
+.points { display: grid; grid-template-columns: minmax(0, 1fr) 7rem; gap: 1rem; align-items: center; margin-block: 1rem 0.25rem; max-width: 26rem; }
+
 @media (max-width: 1000px) {
   .desk { grid-template-columns: minmax(0, 1fr); }
   .drawing { position: static; }

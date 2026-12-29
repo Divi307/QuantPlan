@@ -12,7 +12,8 @@ from PIL import Image
 from app import agent, gemma_client, jobs
 from app.config import DEFAULTS_DIR
 from app.main import app
-from app.schemas import ExtractionResult, ReviewResult
+from app.modules import ALL_MODULES
+from app.schemas import ExtractionResult, ReviewResult, WorkPlan
 
 client = TestClient(app)
 RATES = json.loads((DEFAULTS_DIR / "rates.json").read_text())
@@ -33,6 +34,8 @@ EXAMPLE = ExtractionResult(
     slabs=[{"label": "S1", "length_mm": 5000, "width_mm": 4000}],
 )
 
+PLAN = WorkPlan(modules=[{"name": m, "use": m != "column", "reason": "It is a house."} for m in ALL_MODULES])
+
 
 @pytest.fixture(autouse=True)
 def fake_gemma(monkeypatch):
@@ -49,6 +52,7 @@ def fake_gemma(monkeypatch):
     monkeypatch.setattr(gemma_client, "check_key", lambda: None)
     monkeypatch.setattr(gemma_client, "extract", extract)
     monkeypatch.setattr(gemma_client, "review", review)
+    monkeypatch.setattr(gemma_client, "choose_work", lambda reading, on_update=None, control=None: PLAN)
 
 
 def start(*files, **form):
@@ -148,9 +152,9 @@ def test_each_sheet_has_summary_and_agent_log():
     sheet = read(("plan.png", b"one"))["project"]["sheets"][0]
     assert sheet["kind"] == "floor_plan"
     assert sheet["summary"] == "Test plan."
-    assert [s.split(":")[0] for s in sheet["steps"]] == ["Read", "Check", "Re-look"]
+    assert [s.split(":")[0] for s in sheet["steps"]] == ["Read", "Check", "Re-look", "Plan"]
     sheet = read(("plan.png", b"one"), review="false")["project"]["sheets"][0]
-    assert sheet["steps"][-1].startswith("Re-look: turned off")
+    assert sheet["steps"][-2].startswith("Re-look: turned off")
 
 
 def test_missing_key_fails_at_once(monkeypatch):
@@ -391,3 +395,76 @@ def test_long_pdf_needs_a_choice_of_pages():
     long = pdf_bytes(*[(100, 100)] * 31)
     assert start(("long.pdf", long)).status_code == 413
     assert start(("long.pdf", long), pages="[[31]]").status_code == 202
+
+
+def test_every_drawing_gets_its_work():
+    sheet = read(("plan.png", b"one"))["project"]["sheets"][0]
+    assert [w["name"] for w in sheet["work"]] == list(ALL_MODULES)
+    assert {w["name"] for w in sheet["work"] if not w["use"]} == {"column"}
+    assert sheet["steps"][-1].startswith("Plan: Gemma chose 12 of 13 modules.")
+    assert sheet["floor_level"] == "unknown"
+
+
+@pytest.mark.parametrize("error", [BUSY, gemma_client.BadReply("not JSON"), gemma_client.TookTooLong(), RuntimeError("odd")])
+def test_failed_planning_never_loses_the_reading(monkeypatch, error):
+    calls = []
+
+    def choose_work(reading, on_update=None, control=None):
+        calls.append(1)
+        raise error
+
+    monkeypatch.setattr(gemma_client, "choose_work", choose_work)
+    job = read(("plan.png", b"one"))
+    sheet = job["project"]["sheets"][0]
+    assert job["sheets"][0]["state"] == "done"
+    assert len(calls) == 1
+    assert sum(w["use"] for w in sheet["work"]) == 12
+    assert {w["chosen_by"] for w in sheet["work"]} == {"rule"}
+    assert "Gemma had no time" in sheet["steps"][-1]
+
+
+def test_schedule_needs_no_planning(monkeypatch):
+    def extract(image, use_cache=True, on_update=None, control=None):
+        return ExtractionResult(sheet_kind="schedule", labels={"D1": {"type": "door", "width_mm": 800}})
+
+    def choose_work(reading, on_update=None, control=None):
+        raise AssertionError("not needed")
+
+    monkeypatch.setattr(gemma_client, "extract", extract)
+    monkeypatch.setattr(gemma_client, "choose_work", choose_work)
+    sheet = read(("schedule.png", b"one"))["project"]["sheets"][0]
+    assert not any(w["use"] for w in sheet["work"])
+
+
+def test_quantities_with_modules_and_assumed_sizes():
+    project = read(("plan.png", b"one"))["project"]
+    defaults = client.get("/defaults").json()
+    body = {"extraction": project["extraction"], "labels": project["labels"], "rates": RATES,
+            "modules": ["plaster", "wall_finish"], "assumptions": {**defaults["assumptions"], "wall_finish": "whitewash"}}
+    boq = client.post("/quantities", json=body).json()
+    assert [w["module"] for w in boq["works"]] == ["plaster", "wall_finish"]
+    assert "Whitewash" in [i["item"] for i in boq["items"]]
+    for wrong in ({"modules": ["pool"]}, {"assumptions": {**defaults["assumptions"], "plaster_mm": -1}},
+                  {"rates": {**RATES, "brick_per_nos": -8}}):
+        assert client.post("/quantities", json=body | wrong).status_code == 422
+
+
+def test_tags_belong_to_their_file(monkeypatch):
+    def plan(thickness):
+        labels = {"W1": {"type": "wall", "wall_kind": "external", "thickness_mm": thickness}, "D1": {"type": "door"}}
+        return EXAMPLE.model_copy(update={"labels": ExtractionResult(labels=labels).labels})
+
+    pages = iter([plan(230), ExtractionResult(sheet_kind="schedule", labels={"D1": {"type": "door", "width_mm": 750}})])
+
+    def extract(image, use_cache=True, on_update=None, control=None):
+        return plan(115) if image == b"one" else next(pages)
+
+    monkeypatch.setattr(gemma_client, "extract", extract)
+    job_id = start(("a.png", b"one")).json()["job_id"]
+    finish(job_id)
+    different_pages = pdf_bytes((595, 842), (842, 595))
+    assert start(("set.pdf", different_pages), job_id=job_id).status_code == 202
+    project = finish(job_id)["project"]
+    tags = project["file_labels"]
+    assert (tags["a.png"]["W1"]["thickness_mm"], tags["set.pdf"]["W1"]["thickness_mm"]) == (115, 230)
+    assert (tags["a.png"]["D1"]["width_mm"], tags["set.pdf"]["D1"]["width_mm"]) == (900, 750)

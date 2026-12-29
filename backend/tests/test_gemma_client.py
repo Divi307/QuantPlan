@@ -7,6 +7,7 @@ import pytest
 from google.genai import errors
 
 from app import agent, config, gemma_client
+from app.schemas import ExtractionResult
 
 
 def chunk(text, thought=False):
@@ -142,3 +143,72 @@ def test_second_look_has_a_shorter_limit(gemma, monkeypatch):
     assert time.perf_counter() - began < 2
     assert steps[-1] == "Re-look: stopped, because Gemma took too long; the first reading is used."
     assert any("no walls were read" in w for w in reading.warnings)
+
+
+READING = ExtractionResult(summary="A house.", walls=[{"label": "W1", "length_mm": 5000}])
+PLAN = '{"modules": [{"name": "slab", "use": true, "reason": "S1 was read."}]}'
+BUSY = errors.ServerError(503, {"error": {"message": "busy", "status": "UNAVAILABLE"}})
+
+
+@pytest.fixture(autouse=True)
+def no_plans():
+    gemma_client._plans.clear()
+
+
+def test_work_is_chosen_without_the_picture_and_only_once(gemma, monkeypatch):
+    seen = []
+    real = gemma_client._stream
+    monkeypatch.setattr(gemma_client, "_stream", lambda contents, *a: seen.append(contents) or real(contents, *a))
+    gemma.append([chunk(PLAN)])
+    for _ in range(2):
+        assert gemma_client.choose_work(READING).modules[0].name == "slab"
+    [[prompt]] = seen
+    assert "A house." in prompt and "wall_finish" in prompt
+
+
+def test_planning_does_not_wait_for_busy_servers(gemma):
+    gemma += [[BUSY], [chunk(PLAN)]]
+    with pytest.raises(errors.ServerError):
+        gemma_client.choose_work(READING)
+
+
+def test_planning_waits_once_for_the_rate_limit(gemma):
+    gemma += [[limit("RequestsPerMinute", "5s")], [chunk(PLAN)]]
+    assert gemma_client.choose_work(READING).modules
+    gemma_client._plans.clear()
+    gemma += [[limit("RequestsPerMinute", "5s")], [limit("RequestsPerMinute", "5s")], [chunk(PLAN)]]
+    with pytest.raises(errors.ClientError):
+        gemma_client.choose_work(READING)
+
+
+def test_planning_has_its_own_short_time(gemma, monkeypatch):
+    monkeypatch.setattr(config, "PLAN_LIMIT_S", 0.2)
+    used_up = gemma_client.Control(limit_s=0)  # by the reading
+    gemma.append([chunk(PLAN)])
+    assert gemma_client.choose_work(READING, control=used_up).modules
+    gemma_client._plans.clear()
+    for reply in ([chunk("{"), 5, chunk("}")], [5, chunk(PLAN)]):  # slow, or silent
+        gemma.append(reply)
+        began = time.perf_counter()
+        with pytest.raises((gemma_client.TookTooLong, gemma_client.NoAnswer)):
+            gemma_client.choose_work(READING)
+        assert time.perf_counter() - began < 2
+
+
+def test_only_planning_switches_thinking_off(gemma, monkeypatch):
+    """Left to itself, Gemma thinks about the plan for longer than its time and never answers."""
+    monkeypatch.setattr(config, "ENABLE_THINKING", False)  # whatever backend/.env says
+    seen = []
+    api = gemma_client._client.aio.models
+    real = api.generate_content_stream
+    monkeypatch.setattr(api, "generate_content_stream", lambda **k: seen.append(k["config"].thinking_config) or real(**k))
+    gemma += [[chunk(PLAN)], [chunk("{}")]]
+    gemma_client.choose_work(READING)
+    read([])
+    assert seen[0].thinking_level.value.lower() == "minimal"
+    assert seen[1] is None
+
+
+def test_plan_without_its_wrapper_is_accepted(gemma):
+    gemma.append([chunk('[{"name": "slab", "use": true, "reason": "S1 was read."}]')])  # as Gemma often writes it
+    assert gemma_client.choose_work(READING).modules[0].reason == "S1 was read."

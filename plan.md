@@ -1,5 +1,7 @@
 # Drawing Quantity & Cost Tool: Build Plan
 
+> **Changed by [update.md](update.md):** work modules chosen by Gemma, one bill per drawing, tags per file (Tasks 15–21).
+
 > **For the agent building this:** Tasks 1–8 (the backend) are done. On 2026-12-29 the Streamlit frontend was
 > replaced by Angular and the deployment target became Docker on Azure: Tasks 9–12 are that change. The
 > Streamlit version is in git history (`348dea1`). Use `executing-plans`.

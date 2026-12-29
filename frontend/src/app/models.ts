@@ -1,5 +1,5 @@
 /** The backend's JSON shapes (see backend/app/schemas.py). */
-export type LabelType = 'wall' | 'door' | 'window' | 'slab';
+export type LabelType = 'wall' | 'door' | 'window' | 'slab' | 'column';
 export type SizeField = 'thickness_mm' | 'height_mm' | 'width_mm';
 
 export interface LabelDef {
@@ -13,6 +13,15 @@ export interface LabelDef {
   assumed: string[];
 }
 export type Labels = Record<string, LabelDef>;
+export type ModuleName =
+  | 'brickwork' | 'slab' | 'doors_windows' | 'column' | 'foundation' | 'plinth_beam' | 'ground_floor' | 'lintel' | 'roof_beam'
+  | 'plaster' | 'floor_tiles' | 'wall_finish' | 'wiring';
+export interface ModuleChoice {
+  name: ModuleName;
+  use: boolean;
+  reason: string;
+  chosen_by: 'gemma' | 'rule';
+}
 
 interface Item {
   label: string;
@@ -25,6 +34,16 @@ export interface WallItem extends Item {
 }
 export interface OpeningItem extends Item {
   count: number | null;
+  /** The tag of the wall it sits in. */
+  wall: string | null;
+}
+export interface ColumnItem extends Item {
+  count: number | null;
+}
+export interface RoomItem {
+  name: string;
+  confidence: number;
+  sheet: string | null;
 }
 export interface SlabItem extends Item {
   length_mm: number | null;
@@ -38,6 +57,8 @@ export interface Extraction {
   walls: WallItem[];
   openings: OpeningItem[];
   slabs: SlabItem[];
+  columns: ColumnItem[];
+  rooms: RoomItem[];
 }
 /** A drawing that was read. */
 export interface Sheet {
@@ -50,11 +71,16 @@ export interface Sheet {
   kind: string;
   summary: string;
   steps: string[];
+  work: ModuleChoice[];
+  floor_level: 'ground' | 'upper' | 'unknown';
+  /** Symbols counted on the drawing; null if there are none. */
+  electrical_points: number | null;
   image: string;
 }
 export interface Project {
   extraction: Extraction;
-  labels: Labels;
+  /** The tags of every file. */
+  file_labels: Record<string, Labels>;
   sheets: Sheet[];
 }
 
@@ -83,18 +109,33 @@ export interface ReadJob {
 
 export type Rates = Record<string, number | null>;
 export type Norms = Record<string, number | number[]>;
+/** Sizes that are not on the drawings. All are numbers, except `wall_finish`. */
+export type Assumptions = Record<string, number | string | null>;
 export interface Defaults {
   rates: Rates;
   norms: Norms;
+  assumptions: Assumptions;
+  standard_sizes: { column: Record<SizeField, number> };
 }
 
 export interface QuantitiesRequest {
-  extraction: Extraction;
+  extraction: Extraction & Pick<Sheet, 'floor_level' | 'electrical_points'>;
   labels: Labels;
   rates: Record<string, number>;
+  modules: ModuleName[];
+  assumptions: Assumptions;
+}
+/** What one module costs, before the quantities of the bill are rounded. */
+export interface WorkItem {
+  module: ModuleName;
+  group: string;
+  measure: number;
+  unit: string;
+  amount: number;
 }
 export interface Boq {
   items: { item: string; unit: string; qty: number; rate: number; amount: number }[];
+  works: WorkItem[];
   breakdown: Record<string, number>;
   total_cost: number;
 }

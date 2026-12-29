@@ -50,6 +50,10 @@ def score(reading: ExtractionResult, truth: dict) -> dict:
         if counts[tag] != truth["opening_counts"].get(tag, 0):
             mistakes.append(f"{tag} count {counts[tag]}, expected {truth['opening_counts'].get(tag, 0)}")
 
+    for thing, got in (("rooms", len(reading.rooms)), ("columns", sum(c.count for c in reading.columns))):
+        if got != truth[thing]:
+            mistakes.append(f"{got} {thing}, expected {truth[thing]}")
+
     for tag, expected in truth["label_types"].items():
         label = reading.labels.get(tag)
         for field, value in expected.items():
@@ -109,7 +113,7 @@ def write_report(results: list[dict], verdict: str) -> None:
         "# Can Gemma read the drawings?", "",
         f"**{verdict}**", "",
         f"Model: `{config.GEMMA_MODEL}`. A run passes when each wall tag's total length is within "
-        f"{LENGTH_TOLERANCE:.0%}, every door and window count is exact and every tag type is right.", "",
+        f"{LENGTH_TOLERANCE:.0%}, every door and window count is exact, every tag type is right, and the rooms and columns are counted right.", "",
         "| Sample | Kind | Run | Result | Exact dimensions | Slab area error | Time | Runs agree | Notes |",
         "|---|---|---|---|---|---|---|---|---|",
     ]

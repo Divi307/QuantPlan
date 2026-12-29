@@ -19,12 +19,13 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel
 
 from app import config, prompts
-from app.schemas import ExtractionResult, ReviewResult
+from app.schemas import ExtractionResult, ReviewResult, WorkPlan
 
 T = TypeVar("T", bound=BaseModel)
 
 # Called with (step, text) while a sheet is read. Steps: "sending", "thinking" and "writing" (with all the
-# text so far), "busy" and "limit" (with the seconds until the next try); the agent adds "checking" and "relook".
+# text so far), "busy" and "limit" (with the seconds until the next try); the agent adds "checking" and "relook",
+# and the queue "planning".
 Update = Callable[[str, str], None]
 
 
@@ -41,6 +42,7 @@ _client: genai.Client | None = None
 _client_lock = threading.Lock()
 _extras_on = True  # JSON mode and thinking; switched off if the model refuses them
 _cache: dict[str, ExtractionResult] = {}
+_plans: dict[str, WorkPlan] = {}  # by the hash of the reading
 
 
 class MissingKeyError(RuntimeError):
@@ -146,10 +148,14 @@ def prepare_image(image_bytes: bytes, side: int = config.MAX_IMAGE_SIDE_PX) -> b
     return out.getvalue()
 
 
-def _generation_config() -> types.GenerateContentConfig:
+def _generation_config(quick: bool) -> types.GenerateContentConfig:
     if not _extras_on:
         return types.GenerateContentConfig(temperature=0)
-    thinking = types.ThinkingConfig(thinking_level="high", include_thoughts=True) if config.ENABLE_THINKING else None
+    thinking = None
+    if quick:  # "minimal" is off for Gemma 4; without it, Gemma thinks until its time is up
+        thinking = types.ThinkingConfig(thinking_level="minimal")
+    elif config.ENABLE_THINKING:
+        thinking = types.ThinkingConfig(thinking_level="high", include_thoughts=True)
     return types.GenerateContentConfig(
         temperature=0, response_mime_type="application/json", thinking_config=thinking)
 
@@ -178,16 +184,16 @@ def reason(error: Exception) -> str:
     return str(error)[:300] or type(error).__name__
 
 
-async def _stream(contents: list, on_update: Update, control: Control) -> str:
+async def _stream(contents: list, on_update: Update, control: Control, quick: bool) -> str:
     """One streamed answer. The sheet's time runs from Gemma's first words."""
     clock = asyncio.get_running_loop().time
     thoughts, answer = "", ""
     accepted: float | None = None
-    timer = asyncio.timeout(NO_ANSWER_S)
+    timer = asyncio.timeout(min(NO_ANSWER_S, config.PLAN_LIMIT_S) if quick else NO_ANSWER_S)
     try:
         async with timer:
             async for chunk in await _get_client().aio.models.generate_content_stream(
-                    model=config.GEMMA_MODEL, contents=contents, config=_generation_config()):
+                    model=config.GEMMA_MODEL, contents=contents, config=_generation_config(quick)):
                 if accepted is None:
                     accepted = clock()
                     timer.reschedule(accepted + control.left_s)
@@ -209,17 +215,18 @@ async def _stream(contents: list, on_update: Update, control: Control) -> str:
             control.left_s -= clock() - accepted
 
 
-def _generate(png: bytes, prompt: str, on_update: Update, control: Control) -> str:
-    """One answer from Gemma; waits and tries again while the servers are busy."""
+def _generate(png: bytes | None, prompt: str, on_update: Update, control: Control, quick: bool) -> str:
+    """One answer from Gemma; waits and tries again while the servers are busy. `quick` gives up almost at once."""
     global _extras_on
-    contents = [types.Part.from_bytes(data=png, mime_type="image/png"), prompt]
-    waits = iter(BUSY_WAITS_S)
+    contents = [types.Part.from_bytes(data=png, mime_type="image/png"), prompt] if png else [prompt]
+    waits = iter(() if quick else BUSY_WAITS_S)
+    max_limit_waits = 1 if quick else MAX_LIMIT_WAITS
     limit_waits = 0
     while True:
         extras_used = _extras_on
         on_update("sending", "")
         try:
-            return control.run(_stream(contents, on_update, control))
+            return control.run(_stream(contents, on_update, control, quick))
         except BUSY_ERRORS:
             wait = next(waits, None)
             if wait is None:
@@ -229,7 +236,7 @@ def _generate(png: bytes, prompt: str, on_update: Update, control: Control) -> s
         except errors.ClientError as e:
             if e.code == 429:
                 limit_waits += 1
-                if _is_daily_limit(e) or limit_waits > MAX_LIMIT_WAITS:
+                if _is_daily_limit(e) or limit_waits > max_limit_waits:
                     raise
                 wait = _limit_wait(e)
                 on_update("limit", str(wait))
@@ -256,17 +263,17 @@ def _log(kind: str, attempt: int, text: str) -> None:
     (config.LOG_DIR / f"{stamp}_{kind}_attempt{attempt}.txt").write_text(text, encoding="utf-8")
 
 
-def _ask(kind: str, image_bytes: bytes, prompt: str, shape: type[T], on_update: Update,
-         control: Control | None) -> T:
+def _ask(kind: str, image_bytes: bytes | None, prompt: str, shape: type[T], on_update: Update,
+         control: Control | None, quick: bool = False) -> T:
     control = control or Control()
     try:
-        png = prepare_image(image_bytes)
+        png = prepare_image(image_bytes) if image_bytes is not None else None
     except Exception as e:  # Pillow raises many types
         raise ValueError("This file is not a picture that can be opened. It may be damaged.") from e
     question = prompt
     error = ""
     for attempt in (1, 2):
-        text = _generate(png, question, on_update, control)
+        text = _generate(png, question, on_update, control, quick)
         _log(kind, attempt, text)
         try:
             return shape.model_validate(json.loads(strip_to_json(text)))
@@ -292,6 +299,17 @@ def review(image_bytes: bytes, previous: ExtractionResult, problems: list[str],
            on_update: Update = no_update, control: Control | None = None) -> ReviewResult:
     prompt = prompts.review_prompt(previous.model_dump_json(indent=2), problems)
     return _ask("review", image_bytes, prompt, ReviewResult, on_update, control)
+
+
+def choose_work(reading: ExtractionResult, on_update: Update = no_update, control: Control | None = None) -> WorkPlan:
+    """Which work the drawing needs. Text only, and it gives up quickly: the rules can choose too."""
+    prompt = prompts.work_prompt(reading.model_dump_json(exclude_none=True))
+    key = hashlib.sha256(prompt.encode()).hexdigest()
+    if key not in _plans:
+        control = control or Control()
+        control.left_s = config.PLAN_LIMIT_S
+        _plans[key] = _ask("work", None, prompt, WorkPlan, on_update, control, quick=True)
+    return _plans[key]
 
 
 def timed_extract(image_bytes: bytes) -> tuple[ExtractionResult, float]:

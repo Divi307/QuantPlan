@@ -12,6 +12,7 @@ OUT_DIR = Path(__file__).resolve().parents[1] / "samples"
 PLANS = {
     "plan_v1": {
         "title": "FLOOR PLAN - REV 1",
+        "rooms": 2,
         "unit": "mm",
         "walls": [
             (0, 0, 9000, 0, "W1", -1, 1),         # top
@@ -25,6 +26,7 @@ PLANS = {
     },
     "plan_v2": {  # v1 + a 3000 mm room added on the east side
         "title": "FLOOR PLAN - REV 2",
+        "rooms": 3,
         "unit": "mm",
         "walls": [
             (0, 0, 9000, 0, "W1", -1, 1),
@@ -42,6 +44,7 @@ PLANS = {
     },
     "plan_v3": {  # three rooms, split top wall, an L-shaped internal wall
         "title": "FLOOR PLAN - 3 ROOM",
+        "rooms": 3,
         "unit": "mm",
         "walls": [
             (0, 0, 4500, 0, "W1", -1, 1),
@@ -58,6 +61,7 @@ PLANS = {
     },
     "plan_v4": {  # dimensions written in metres, to test unit conversion
         "title": "FLOOR PLAN - METRIC (M)",
+        "rooms": 2,
         "unit": "m",
         "walls": [
             (0, 0, 8400, 0, "W1", -1, 1),
@@ -222,6 +226,8 @@ def truth_of(spec: dict, kind: str) -> dict:
         "wall_length_mm_per_label": dict(lengths),
         "opening_counts": dict(openings),
         "slabs": [{"label": tag, "length_mm": length, "width_mm": width}],
+        "rooms": spec["rooms"],
+        "columns": 0,
         "label_types": {t: LABEL_TYPES[t] for t in (*lengths, *openings, tag)},
     }
 

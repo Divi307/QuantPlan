@@ -13,14 +13,15 @@ describe('Review', () => {
   beforeEach(async () => {
     // jsdom has no animations
     Element.prototype.animate = vi.fn(() => ({ finished: Promise.resolve() }) as unknown as Animation);
-    const api = { defaults: () => of({ rates: { brick_per_nos: 8 }, norms: {} }), quantities: () => of({ items: [], breakdown: {}, total_cost: 1 }) };
+    const api = { defaults: () => of({ rates: { brick_per_nos: 8 }, norms: {}, assumptions: {}, standard_sizes: { column: {} } }), quantities: () => of({ items: [], works: [], breakdown: {}, total_cost: 1 }) };
     TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
     store = TestBed.inject(Store);
     store.project.set({
-      extraction: { scale_note: '', warnings: [], walls: [], openings: [], slabs: [] },
-      labels: {},
-      sheets: [{ id: 'a', name: 'a.png', file: 'a.png', page: null, pages: null, kind: 'floor_plan', summary: '', steps: [], image: '' }],
+      extraction: { scale_note: '', warnings: [], walls: [], openings: [], slabs: [], columns: [], rooms: [] },
+      file_labels: { 'a.png': {} },
+      sheets: [{ id: 'a', name: 'a.png', file: 'a.png', page: null, pages: null, kind: 'floor_plan', summary: '', steps: [], work: [], floor_level: 'unknown', electrical_points: null, image: '' }],
     });
+    store.walls.set([{ id: 1, label: 'W1', length_mm: 5000, source_text: '', confidence: 1, sheet: 'a.png' }]);
     store.selected.set('a.png');
     fixture = TestBed.createComponent(Review);
     await fixture.whenStable();

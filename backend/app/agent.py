@@ -28,11 +28,11 @@ def check_sheet(ex: ExtractionResult) -> list[str]:
     if not ex.walls:
         problems.append("This is a floor plan but no walls were read.")
 
-    used = [item.label for item in (*ex.walls, *ex.openings, *ex.slabs)]
+    used = [item.label for item in (*ex.walls, *ex.openings, *ex.slabs, *ex.columns)]
     for tag in dict.fromkeys(used):
         if tag not in ex.labels:
             problems.append(f"Tag {tag} is used but you did not say what it is "
-                            "(wall, door, window or slab).")
+                            "(wall, door, window, slab or column).")
 
     for tag in dict.fromkeys(wall.label for wall in ex.walls):
         label = ex.labels.get(tag)
@@ -41,9 +41,14 @@ def check_sheet(ex: ExtractionResult) -> list[str]:
 
     for tag in dict.fromkeys(opening.label for opening in ex.openings):
         label = ex.labels.get(tag)
-        if label and label.type in ("wall", "slab"):
+        if label and label.type in ("wall", "slab", "column"):
             problems.append(f"{tag} is a {label.type}, but you counted it in openings. "
                             "Openings are only doors and windows.")
+
+    for opening in ex.openings:
+        wall = ex.labels.get(opening.wall or "")
+        if opening.wall and (wall is None or wall.type != "wall"):
+            problems.append(f"{opening.label} is said to sit in {opening.wall}, which is not a wall tag.")
 
     for wall in ex.walls:
         if not MIN_WALL_MM <= wall.length_mm <= MAX_WALL_MM:
@@ -60,7 +65,7 @@ def check_sheet(ex: ExtractionResult) -> list[str]:
                             f"{slab.label} has a perimeter of {perimeter / 1000:.2f} m. "
                             "A wall may be missing or counted twice.")
 
-    unsure = [item for item in (*ex.walls, *ex.openings, *ex.slabs) if item.confidence < LOW_CONFIDENCE]
+    unsure = [item for item in (*ex.walls, *ex.openings, *ex.slabs, *ex.columns) if item.confidence < LOW_CONFIDENCE]
     for item in unsure[:MAX_LOW_CONFIDENCE_PROBLEMS]:
         text = getattr(item, "source_text", "")
         quoted = f' (text "{text}")' if text else ""

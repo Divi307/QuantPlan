@@ -56,3 +56,14 @@ def test_percent_never_goes_back():
 def test_rate_limit_is_explained():
     sheet, _ = track(("limit", "22"))
     assert sheet.activity == "Gemma's rate limit is reached. Trying again in 22 s"
+
+
+def test_choosing_the_work_is_shown():
+    sheet, _ = track(("planning", ""), ("sending", ""), ("writing", '{"modules": [{"name": "slab", "reason": "\\"walls\\": 5'))
+    assert (sheet.activity, sheet.percent) == ("Choosing the work", 97)
+
+
+def test_rooms_and_columns_are_sections():
+    sheet, _ = track(("writing", '{"slabs": [{"label": "S1"}], "columns": [{"label": "C1"}], "rooms": [{"name": "Hall"}'))
+    assert sheet.activity == "Reading rooms"
+    assert sheet.found.slabs == 1
