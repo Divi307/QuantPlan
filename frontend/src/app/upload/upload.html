@@ -1,0 +1,65 @@
+<section
+  class="sheet"
+  [class.dragging]="dragging()"
+  [class.compact]="store.project()"
+  (dragover)="over($event)"
+  (dragleave)="dragging.set(false)"
+  (drop)="drop($event)"
+>
+  <div class="intro">
+    <h2>{{ store.project() ? 'Drawings' : store.reading() ? 'Reading your drawings' : 'Drop your drawings here' }}</h2>
+    @if (!store.project()) {
+      <p class="hint">
+        Add the floor plans of one building, with the door and window schedule if there is one. Gemma 4 reads the
+        dimensions, and you get the materials and their cost.
+      </p>
+    }
+    <div class="buttons">
+      <button matButton="outlined" type="button" [disabled]="store.reading()" (click)="picker.click()">Choose files</button>
+      <button matButton="outlined" type="button" class="camera" [disabled]="store.reading()" (click)="camera.click()">Take a photo</button>
+      <span class="hint">PNG, JPG or PDF, up to 15 MB each</span>
+    </div>
+    <input #picker type="file" hidden multiple accept=".png,.jpg,.jpeg,.pdf" (change)="pick($event)" />
+    <input #camera type="file" hidden accept="image/*" capture="environment" (change)="pick($event)" />
+    @if (rejected()) {
+      <p class="alert check" role="alert">{{ rejected() }}</p>
+    }
+  </div>
+
+  @if (store.files().length) {
+    <div class="go">
+      @if (store.reading()) {
+        <app-progress />
+      } @else {
+        <ul class="files">
+          @for (file of store.files(); track file) {
+            <li>
+              <span class="name">{{ file.name }}</span>
+              <span class="hint">{{ size(file) }}</span>
+              <button type="button" class="remove" (click)="remove(file)" [attr.aria-label]="'Remove ' + file.name">Remove</button>
+            </li>
+          }
+        </ul>
+        <mat-slide-toggle [checked]="store.review()" (change)="store.review.set($event.checked)">
+          Let Gemma double-check sheets that look wrong
+        </mat-slide-toggle>
+        <button matButton="filled" type="button" class="read" (click)="store.read()">Read drawings</button>
+      }
+    </div>
+  } @else if (!store.project()) {
+    <ol class="steps">
+      <li><strong>Drawings</strong> Gemma reads the walls, doors, windows and slabs</li>
+      <li><strong>Rates</strong> You enter your local prices</li>
+      <li><strong>Cost</strong> You get a Bill of Quantities in rupees</li>
+    </ol>
+  }
+</section>
+
+@if (store.readError()) {
+  <p class="alert" role="alert">{{ store.readError() }}</p>
+}
+@if (store.defaultsError()) {
+  <div class="alert" role="alert">
+    {{ store.defaultsError() }} <button matButton type="button" (click)="store.loadDefaults()">Try again</button>
+  </div>
+}

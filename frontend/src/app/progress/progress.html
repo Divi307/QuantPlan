@@ -1,0 +1,25 @@
+<div class="overall">
+  <p class="percent">{{ percent() }}%</p>
+  <div>
+    <p aria-live="polite"><strong>
+      @if (sheets().length) { {{ finished() }} of {{ sheets().length }} {{ sheets().length === 1 ? 'sheet' : 'sheets' }} done } @else { Uploading }
+    </strong></p>
+    <p class="hint">{{ clock() }} so far. Keep this page open.</p>
+  </div>
+</div>
+<mat-progress-bar aria-label="All sheets" [mode]="sheets().length ? 'determinate' : 'indeterminate'" [value]="percent()" />
+
+<ul>
+  @for (sheet of sheets(); track sheet.name) {
+    <li [class]="sheet.state">
+      <div class="line">
+        <span class="name">{{ sheet.name }}</span>
+        <span class="found">{{ found(sheet) }}</span>
+      </div>
+      <p class="activity">{{ sheet.activity }}</p>
+      @if (sheet.state === 'reading') {
+        <mat-progress-bar [attr.aria-label]="sheet.name" [value]="sheet.percent" />
+      }
+    </li>
+  }
+</ul>

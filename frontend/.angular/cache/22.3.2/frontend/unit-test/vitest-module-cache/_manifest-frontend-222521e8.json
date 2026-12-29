@@ -1,0 +1,29 @@
+{
+  "name": "frontend",
+  "root": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend",
+  "modules": {
+    "client": {
+      "/init-compiler.js": "05ab5c17c2e5272c4e527b638495e65c4eae3659",
+      "/init-testbed.js": "79864e392a3b1808fa5a438b582fef3fcc698572",
+      "/chunk-JBWBLPNK.js": "27dc893696e070318e684a838da82a9e468556d2",
+      "/vitest-mock-patch.js": "e78d5561dbdcceceb1b7adf553e58cbc4e9d3a33",
+      "/src/app/store.spec.ts": "c1f3b2df8105aa1e9bc392e62cbab34a38468354",
+      "/src/app/rupees.spec.ts": "20605eeeb7d88a738866c0e6d38a3b9530bd5f2a",
+      "/src/app/progress/progress.spec.ts": "f9a7134dfb83f88981583cb51d8819f8d162ad87",
+      "/chunk-ENJ23ELE.js": "1f0153bad7e560701b61183f1630c0c081cea88f"
+    }
+  },
+  "externalized": {
+    "client": {
+      "/node_modules/@angular/compiler/fesm2022/compiler.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/compiler/fesm2022/compiler.mjs",
+      "/node_modules/@angular/core/fesm2022/core.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/core/fesm2022/core.mjs",
+      "/node_modules/@angular/core/fesm2022/testing.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/core/fesm2022/testing.mjs",
+      "/node_modules/@angular/platform-browser/fesm2022/testing.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/platform-browser/fesm2022/testing.mjs",
+      "/node_modules/@angular/common/fesm2022/common.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/common/fesm2022/common.mjs",
+      "/node_modules/@angular/common/fesm2022/http.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/common/fesm2022/http.mjs",
+      "/node_modules/rxjs/dist/cjs/index.js": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/rxjs/dist/cjs/index.js",
+      "/node_modules/@angular/core/fesm2022/rxjs-interop.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/core/fesm2022/rxjs-interop.mjs",
+      "/node_modules/@angular/material/fesm2022/progress-bar.mjs": "C:/Users/divij/Documents/source codes/projects/QuantPlan/QuantPlan/frontend/node_modules/@angular/material/fesm2022/progress-bar.mjs"
+    }
+  }
+}

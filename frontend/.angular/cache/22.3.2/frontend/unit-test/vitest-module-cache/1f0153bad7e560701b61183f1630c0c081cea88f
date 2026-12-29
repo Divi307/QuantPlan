@@ -1,0 +1,343 @@
+__vite_ssr_exportName__("Api", () => { try { return Api } catch {} });
+__vite_ssr_exportName__("Store", () => { try { return Store } catch {} });
+const __vite_ssr_import_0__ = await __vite_ssr_import__("/chunk-JBWBLPNK.js", {"importedNames":["__objRest","__spreadProps","__spreadValues"]});
+const __vite_ssr_import_1__ = await __vite_ssr_import__("/node_modules/@angular/common/fesm2022/http.mjs", {"importedNames":["HttpClient","HttpErrorResponse"]});
+const __vite_ssr_import_2__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/core.mjs", {"importedNames":["Service","inject"]});
+const __vite_ssr_import_3__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/core.mjs");
+const __vite_ssr_import_4__ = await __vite_ssr_import__("/node_modules/@angular/common/fesm2022/http.mjs", {"importedNames":["HttpErrorResponse"]});
+const __vite_ssr_import_5__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/core.mjs", {"importedNames":["Service","computed","inject","signal"]});
+const __vite_ssr_import_6__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/rxjs-interop.mjs", {"importedNames":["toObservable"]});
+const __vite_ssr_import_7__ = await __vite_ssr_import__("/node_modules/rxjs/dist/cjs/index.js", {"importedNames":["catchError","debounceTime","firstValueFrom","map","of","switchMap"]});
+const __vite_ssr_import_8__ = await __vite_ssr_import__("/node_modules/@angular/core/fesm2022/core.mjs");
+
+
+// src/app/api.ts
+
+
+
+var Api = class _Api {
+  http = (0,__vite_ssr_import_2__.inject)((0,__vite_ssr_import_1__.HttpClient));
+  defaults() {
+    return this.http.get("/defaults");
+  }
+  read(files, review) {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file, file.name));
+    form.append("review", String(review));
+    return this.http.post("/read", form);
+  }
+  job(id) {
+    return this.http.get(`/jobs/${id}`);
+  }
+  quantities(request) {
+    return this.http.post("/quantities", request);
+  }
+  static \u0275fac = function Api_Factory(__ngFactoryType__) {
+    return new (__ngFactoryType__ || _Api)();
+  };
+  static \u0275prov = /* @__PURE__ */ __vite_ssr_import_3__.\u0275\u0275defineService({ token: _Api, factory: _Api.\u0275fac });
+};
+(() => {
+  (typeof ngDevMode === "undefined" || ngDevMode) && __vite_ssr_import_3__.\u0275setClassMetadata(Api, [{
+    type: __vite_ssr_import_2__.Service
+  }], null, null);
+})();
+function messageOf(error) {
+  if (error instanceof __vite_ssr_import_1__.HttpErrorResponse) {
+    if (typeof error.error?.detail === "string")
+      return error.error.detail;
+    if (error.status === 0 || error.status === 504) {
+      return "The server can't be reached. Check your connection, then try again.";
+    };
+    return `The server failed with error ${error.status}. Try again.`;
+  };
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/app/store.ts
+
+
+
+
+
+var POLL_MS = 1e3;
+var MAX_FAILED_POLLS = 5;
+var REPRICE_DELAY_MS = 250;
+var TAG_TYPES = { walls: ["wall"], openings: ["door", "window"], slabs: ["slab"] };
+var Store = class _Store {
+  api = (0,__vite_ssr_import_5__.inject)(Api);
+  nextId = 1;
+  // Reading
+  files = (0,__vite_ssr_import_5__.signal)(
+    [],
+    ...ngDevMode ? [{ debugName: "files" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  review = (0,__vite_ssr_import_5__.signal)(
+    true,
+    ...ngDevMode ? [{ debugName: "review" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  reading = (0,__vite_ssr_import_5__.signal)(
+    false,
+    ...ngDevMode ? [{ debugName: "reading" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  job = (0,__vite_ssr_import_5__.signal)(
+    null,
+    ...ngDevMode ? [{ debugName: "job" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  readError = (0,__vite_ssr_import_5__.signal)(
+    "",
+    ...ngDevMode ? [{ debugName: "readError" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  // The reading, as edited by the user
+  project = (0,__vite_ssr_import_5__.signal)(
+    null,
+    ...ngDevMode ? [{ debugName: "project" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  labels = (0,__vite_ssr_import_5__.signal)(
+    {},
+    ...ngDevMode ? [{ debugName: "labels" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  walls = (0,__vite_ssr_import_5__.signal)(
+    [],
+    ...ngDevMode ? [{ debugName: "walls" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  openings = (0,__vite_ssr_import_5__.signal)(
+    [],
+    ...ngDevMode ? [{ debugName: "openings" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  slabs = (0,__vite_ssr_import_5__.signal)(
+    [],
+    ...ngDevMode ? [{ debugName: "slabs" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  selected = (0,__vite_ssr_import_5__.signal)(
+    "",
+    ...ngDevMode ? [{ debugName: "selected" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  // Cost
+  rates = (0,__vite_ssr_import_5__.signal)(
+    {},
+    ...ngDevMode ? [{ debugName: "rates" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  norms = (0,__vite_ssr_import_5__.signal)(
+    {},
+    ...ngDevMode ? [{ debugName: "norms" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  defaultsError = (0,__vite_ssr_import_5__.signal)(
+    "",
+    ...ngDevMode ? [{ debugName: "defaultsError" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  priced = (0,__vite_ssr_import_5__.signal)(
+    false,
+    ...ngDevMode ? [{ debugName: "priced" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  boq = (0,__vite_ssr_import_5__.signal)(
+    null,
+    ...ngDevMode ? [{ debugName: "boq" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  costError = (0,__vite_ssr_import_5__.signal)(
+    "",
+    ...ngDevMode ? [{ debugName: "costError" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  /** What to price; null until the user has pressed Calculate. */
+  payload = (0,__vite_ssr_import_5__.computed)(
+    () => {
+      const project = this.project();
+      if (!project || !this.priced())
+        return null;
+      return {
+        extraction: (0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, project.extraction), {
+          walls: this.clean(this.walls()).map((w) => (0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, w), { length_mm: w.length_mm ?? 0 })),
+          openings: this.clean(this.openings()).map((o) => (0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, o), { count: Math.round(o.count ?? 0) })),
+          slabs: this.clean(this.slabs())
+        }),
+        labels: this.labels(),
+        rates: Object.fromEntries(Object.entries(this.rates()).map(([key, rate]) => [key, rate ?? 0]))
+      };
+    },
+    ...ngDevMode ? [{ debugName: "payload" }] : (
+      /* istanbul ignore next */
+      []
+    )
+  );
+  constructor() {
+    this.loadDefaults();
+    (0,__vite_ssr_import_6__.toObservable)(this.payload).pipe((0,__vite_ssr_import_7__.debounceTime)(REPRICE_DELAY_MS), (0,__vite_ssr_import_7__.switchMap)((payload) => payload ? this.api.quantities(payload).pipe((0,__vite_ssr_import_7__.map)((boq) => ({ boq, error: "" })), (0,__vite_ssr_import_7__.catchError)((e) => (0,__vite_ssr_import_7__.of)({ boq: null, error: messageOf(e) }))) : (0,__vite_ssr_import_7__.of)({ boq: null, error: "" }))).subscribe(({ boq, error }) => {
+      this.boq.set(boq);
+      this.costError.set(error);
+    });
+  }
+  loadDefaults() {
+    this.api.defaults().subscribe({
+      next: ({ rates, norms }) => {
+        this.rates.set(rates);
+        this.norms.set(norms);
+        this.defaultsError.set("");
+      },
+      error: (e) => this.defaultsError.set(messageOf(e))
+    });
+  }
+  async read() {
+    this.reading.set(true);
+    this.readError.set("");
+    this.job.set(null);
+    try {
+      const { job_id } = await (0,__vite_ssr_import_7__.firstValueFrom)(this.api.read(this.files(), this.review()));
+      const job = await this.waitFor(job_id);
+      if (job.project)
+        this.show(job.project);
+      else
+        this.readError.set(job.error || "The drawings could not be read. Try again.");
+    } catch (e) {
+      this.readError.set(messageOf(e));
+    } finally {
+      this.reading.set(false);
+    }
+  }
+  async waitFor(id) {
+    for (let failures = 0; ; ) {
+      try {
+        const job = await (0,__vite_ssr_import_7__.firstValueFrom)(this.api.job(id));
+        this.job.set(job);
+        failures = 0;
+        if (job.status !== "running")
+          return job;
+      } catch (e) {
+        const gone = e instanceof __vite_ssr_import_4__.HttpErrorResponse && e.status === 404;
+        if (gone || ++failures >= MAX_FAILED_POLLS)
+          throw e;
+      };
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+  }
+  show(project) {
+    const { walls, openings, slabs } = project.extraction;
+    this.project.set(project);
+    this.labels.set(project.labels);
+    this.walls.set(walls.map((w) => this.row(w)));
+    this.openings.set(openings.map((o) => this.row(o)));
+    this.slabs.set(slabs.map((s) => this.row(s)));
+    this.selected.set(project.sheets.find((s) => s.ok)?.name ?? "");
+    this.priced.set(false);
+  }
+  setRate(key, rate) {
+    this.rates.update((rates) => (0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, rates), { [key]: rate }));
+  }
+  /** Change a tag. A size the user has typed is no longer an assumed one. */
+  updateLabel(tag, change) {
+    this.labels.update((labels) => (0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, labels), {
+      [tag]: (0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)((0,__vite_ssr_import_0__.__spreadValues)({}, labels[tag]), change), { assumed: labels[tag].assumed.filter((field) => !(field in change)) })
+    }));
+  }
+  updateRow(kind, id, change) {
+    const edit = (rows) => rows.map((r) => r.id === id ? (0,__vite_ssr_import_0__.__spreadValues)((0,__vite_ssr_import_0__.__spreadValues)({}, r), change) : r);
+    if (kind === "walls")
+      this.walls.update(edit);
+    else if (kind === "openings")
+      this.openings.update(edit);
+    else
+      this.slabs.update(edit);
+  }
+  addRow(kind) {
+    const common = { label: this.tagsFor(kind)[0] ?? "", confidence: 1, sheet: this.selected() };
+    if (kind === "walls") {
+      const wall = this.row((0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, common), { length_mm: null, source_text: "(added by hand)" }));
+      this.walls.update((rows) => [...rows, wall]);
+    } else if (kind === "openings") {
+      const opening = this.row((0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, common), { count: 1 }));
+      this.openings.update((rows) => [...rows, opening]);
+    } else {
+      const slab = this.row((0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, common), { length_mm: null, width_mm: null, area_m2: null }));
+      this.slabs.update((rows) => [...rows, slab]);
+    }
+  }
+  removeRow(kind, id) {
+    const without = (rows) => rows.filter((r) => r.id !== id);
+    if (kind === "walls")
+      this.walls.update(without);
+    else if (kind === "openings")
+      this.openings.update(without);
+    else
+      this.slabs.update(without);
+  }
+  /** The tags that fit a table, e.g. doors and windows for openings. */
+  tagsFor(kind) {
+    return Object.entries(this.labels()).filter(([, label]) => TAG_TYPES[kind].includes(label.type)).map(([tag]) => tag);
+  }
+  row(item) {
+    return (0,__vite_ssr_import_0__.__spreadProps)((0,__vite_ssr_import_0__.__spreadValues)({}, item), { id: this.nextId++ });
+  }
+  /** Rows as the backend wants them: without ids, and without rows that have no tag yet. */
+  clean(rows) {
+    return rows.filter((r) => r.label).map((_a) => {
+      var _b = _a, { id } = _b, item = (0,__vite_ssr_import_0__.__objRest)(_b, ["id"]);
+      return item;
+    });
+  }
+  static \u0275fac = function Store_Factory(__ngFactoryType__) {
+    return new (__ngFactoryType__ || _Store)();
+  };
+  static \u0275prov = /* @__PURE__ */ __vite_ssr_import_8__.\u0275\u0275defineService({ token: _Store, factory: _Store.\u0275fac });
+};
+(() => {
+  (typeof ngDevMode === "undefined" || ngDevMode) && __vite_ssr_import_8__.\u0275setClassMetadata(Store, [{
+    type: __vite_ssr_import_5__.Service
+  }], () => [], null);
+})();
+
+
+//# debugId=5f4041ca-7c0a-55eb-ba10-a1da7e8859b1
+//# sourceMappingURL=chunk-ENJ23ELE.js.map
+
+//# vitestCache=W3siZmlsZSI6IjEiLCJpZCI6IjEiLCJpbXBvcnRzIjoiMiIsIm1hcHBpbmdzIjpmYWxzZSwiZGVwcyI6IjMiLCJkeW5hbWljRGVwcyI6IjQiLCJzdGF0aWNNb2NrcyI6bnVsbCwiaGFzQ292ZXJhZ2VEYXRhIjpmYWxzZX0sIkM6L1VzZXJzL2RpdmlqL0RvY3VtZW50cy9zb3VyY2UgY29kZXMvcHJvamVjdHMvUXVhbnRQbGFuL1F1YW50UGxhbi9mcm9udGVuZC9jaHVuay1FTkoyM0VMRS5qcyIseyJ1cmxzIjoiNSIsImlkcyI6IjYifSxbIjciLCI4IiwiOSIsIjEwIiwiMTEiXSxbXSxbIjciLCI4IiwiOSIsIjEwIiwiMTEiXSx7fSwiL2NodW5rLUpCV0JMUE5LLmpzIiwiL25vZGVfbW9kdWxlcy9AYW5ndWxhci9jb21tb24vZmVzbTIwMjIvaHR0cC5tanMiLCIvbm9kZV9tb2R1bGVzL0Bhbmd1bGFyL2NvcmUvZmVzbTIwMjIvY29yZS5tanMiLCIvbm9kZV9tb2R1bGVzL0Bhbmd1bGFyL2NvcmUvZmVzbTIwMjIvcnhqcy1pbnRlcm9wLm1qcyIsIi9ub2RlX21vZHVsZXMvcnhqcy9kaXN0L2Nqcy9pbmRleC5qcyJd
+//# vitestSourceMap={"version":3,"mappings":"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","names":["inject","HttpErrorResponse","Service"],"ignoreList":[],"sources":["src/app/api.ts","src/app/store.ts"],"sourcesContent":["import { HttpClient, HttpErrorResponse } from '@angular/common/http';\nimport { Service, inject } from '@angular/core';\nimport { Observable } from 'rxjs';\nimport { Boq, Defaults, QuantitiesRequest, ReadJob } from './models';\n\n@Service()\nexport class Api {\n  private readonly http = inject(HttpClient);\n\n  defaults(): Observable<Defaults> {\n    return this.http.get<Defaults>('/defaults');\n  }\n\n  read(files: File[], review: boolean): Observable<{ job_id: string }> {\n    const form = new FormData();\n    files.forEach((file) => form.append('files', file, file.name));\n    form.append('review', String(review));\n    return this.http.post<{ job_id: string }>('/read', form);\n  }\n\n  job(id: string): Observable<ReadJob> {\n    return this.http.get<ReadJob>(`/jobs/${id}`);\n  }\n\n  quantities(request: QuantitiesRequest): Observable<Boq> {\n    return this.http.post<Boq>('/quantities', request);\n  }\n}\n\n/** A message for the user: the backend's own words when it sent some. */\nexport function messageOf(error: unknown): string {\n  if (error instanceof HttpErrorResponse) {\n    if (typeof error.error?.detail === 'string') return error.error.detail;\n    if (error.status === 0 || error.status === 504) {\n      return \"The server can't be reached. Check your connection, then try again.\";\n    }\n    return `The server failed with error ${error.status}. Try again.`;\n  }\n  return error instanceof Error ? error.message : String(error);\n}\n","import { HttpErrorResponse } from '@angular/common/http';\nimport { Service, computed, inject, signal } from '@angular/core';\nimport { toObservable } from '@angular/core/rxjs-interop';\nimport { catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';\nimport { Api, messageOf } from './api';\nimport {\n  Boq, LabelDef, LabelType, Labels, Norms, OpeningItem, Project, QuantitiesRequest, Rates, ReadJob, SizeField,\n  SlabItem, WallItem,\n} from './models';\n\nexport type Row<T> = T & { id: number };\nexport type RowKind = 'walls' | 'openings' | 'slabs';\n\nconst POLL_MS = 1000;\nconst MAX_FAILED_POLLS = 5;\nconst REPRICE_DELAY_MS = 250;\nconst TAG_TYPES: Record<RowKind, LabelType[]> = { walls: ['wall'], openings: ['door', 'window'], slabs: ['slab'] };\n\n/** All state of the page. */\n@Service()\nexport class Store {\n  private readonly api = inject(Api);\n  private nextId = 1;\n\n  // Reading\n  readonly files = signal<File[]>([]);\n  readonly review = signal(true);\n  readonly reading = signal(false);\n  readonly job = signal<ReadJob | null>(null);\n  readonly readError = signal('');\n\n  // The reading, as edited by the user\n  readonly project = signal<Project | null>(null);\n  readonly labels = signal<Labels>({});\n  readonly walls = signal<Row<WallItem>[]>([]);\n  readonly openings = signal<Row<OpeningItem>[]>([]);\n  readonly slabs = signal<Row<SlabItem>[]>([]);\n  readonly selected = signal('');\n\n  // Cost\n  readonly rates = signal<Rates>({});\n  readonly norms = signal<Norms>({});\n  readonly defaultsError = signal('');\n  readonly priced = signal(false);\n  readonly boq = signal<Boq | null>(null);\n  readonly costError = signal('');\n\n  /** What to price; null until the user has pressed Calculate. */\n  readonly payload = computed<QuantitiesRequest | null>(() => {\n    const project = this.project();\n    if (!project || !this.priced()) return null;\n    return {\n      extraction: {\n        ...project.extraction,\n        walls: this.clean(this.walls()).map((w) => ({ ...w, length_mm: w.length_mm ?? 0 })),\n        openings: this.clean(this.openings()).map((o) => ({ ...o, count: Math.round(o.count ?? 0) })),\n        slabs: this.clean(this.slabs()),\n      },\n      labels: this.labels(),\n      rates: Object.fromEntries(Object.entries(this.rates()).map(([key, rate]) => [key, rate ?? 0])),\n    };\n  });\n\n  constructor() {\n    this.loadDefaults();\n    toObservable(this.payload)\n      .pipe(\n        debounceTime(REPRICE_DELAY_MS),\n        switchMap((payload) =>\n          payload\n            ? this.api.quantities(payload).pipe(\n                map((boq) => ({ boq, error: '' })),\n                catchError((e) => of({ boq: null, error: messageOf(e) })),\n              )\n            : of({ boq: null, error: '' }),\n        ),\n      )\n      .subscribe(({ boq, error }) => {\n        this.boq.set(boq);\n        this.costError.set(error);\n      });\n  }\n\n  loadDefaults(): void {\n    this.api.defaults().subscribe({\n      next: ({ rates, norms }) => {\n        this.rates.set(rates);\n        this.norms.set(norms);\n        this.defaultsError.set('');\n      },\n      error: (e) => this.defaultsError.set(messageOf(e)),\n    });\n  }\n\n  async read(): Promise<void> {\n    this.reading.set(true);\n    this.readError.set('');\n    this.job.set(null);\n    try {\n      const { job_id } = await firstValueFrom(this.api.read(this.files(), this.review()));\n      const job = await this.waitFor(job_id);\n      if (job.project) this.show(job.project);\n      else this.readError.set(job.error || 'The drawings could not be read. Try again.');\n    } catch (e) {\n      this.readError.set(messageOf(e));\n    } finally {\n      this.reading.set(false);\n    }\n  }\n\n  private async waitFor(id: string): Promise<ReadJob> {\n    for (let failures = 0; ; ) {\n      try {\n        const job = await firstValueFrom(this.api.job(id));\n        this.job.set(job);\n        failures = 0;\n        if (job.status !== 'running') return job;\n      } catch (e) {\n        const gone = e instanceof HttpErrorResponse && e.status === 404;\n        if (gone || ++failures >= MAX_FAILED_POLLS) throw e;\n      }\n      await new Promise((resolve) => setTimeout(resolve, POLL_MS));\n    }\n  }\n\n  private show(project: Project): void {\n    const { walls, openings, slabs } = project.extraction;\n    this.project.set(project);\n    this.labels.set(project.labels);\n    this.walls.set(walls.map((w) => this.row(w)));\n    this.openings.set(openings.map((o) => this.row(o)));\n    this.slabs.set(slabs.map((s) => this.row(s)));\n    this.selected.set(project.sheets.find((s) => s.ok)?.name ?? '');\n    this.priced.set(false);\n  }\n\n  setRate(key: string, rate: number | null): void {\n    this.rates.update((rates) => ({ ...rates, [key]: rate }));\n  }\n\n  /** Change a tag. A size the user has typed is no longer an assumed one. */\n  updateLabel(tag: string, change: Partial<Pick<LabelDef, 'type' | 'wall_kind' | SizeField>>): void {\n    this.labels.update((labels) => ({\n      ...labels,\n      [tag]: { ...labels[tag], ...change, assumed: labels[tag].assumed.filter((field) => !(field in change)) },\n    }));\n  }\n\n  updateRow(kind: 'walls', id: number, change: Partial<WallItem>): void;\n  updateRow(kind: 'openings', id: number, change: Partial<OpeningItem>): void;\n  updateRow(kind: 'slabs', id: number, change: Partial<SlabItem>): void;\n  updateRow(kind: RowKind, id: number, change: object): void {\n    const edit = <T extends { id: number }>(rows: T[]) => rows.map((r) => (r.id === id ? { ...r, ...change } : r));\n    if (kind === 'walls') this.walls.update(edit);\n    else if (kind === 'openings') this.openings.update(edit);\n    else this.slabs.update(edit);\n  }\n\n  addRow(kind: RowKind): void {\n    const common = { label: this.tagsFor(kind)[0] ?? '', confidence: 1, sheet: this.selected() };\n    if (kind === 'walls') {\n      const wall = this.row({ ...common, length_mm: null, source_text: '(added by hand)' });\n      this.walls.update((rows) => [...rows, wall]);\n    } else if (kind === 'openings') {\n      const opening = this.row({ ...common, count: 1 });\n      this.openings.update((rows) => [...rows, opening]);\n    } else {\n      const slab = this.row({ ...common, length_mm: null, width_mm: null, area_m2: null });\n      this.slabs.update((rows) => [...rows, slab]);\n    }\n  }\n\n  removeRow(kind: RowKind, id: number): void {\n    const without = <T extends { id: number }>(rows: T[]) => rows.filter((r) => r.id !== id);\n    if (kind === 'walls') this.walls.update(without);\n    else if (kind === 'openings') this.openings.update(without);\n    else this.slabs.update(without);\n  }\n\n  /** The tags that fit a table, e.g. doors and windows for openings. */\n  tagsFor(kind: RowKind): string[] {\n    return Object.entries(this.labels())\n      .filter(([, label]) => TAG_TYPES[kind].includes(label.type))\n      .map(([tag]) => tag);\n  }\n\n  private row<T extends object>(item: T): Row<T> {\n    return { ...item, id: this.nextId++ };\n  }\n\n  /** Rows as the backend wants them: without ids, and without rows that have no tag yet. */\n  private clean<T extends { label: string }>(rows: Row<T>[]): T[] {\n    return rows.filter((r) => r.label).map(({ id, ...item }) => item as unknown as T);\n  }\n}\n"],"file":"/chunk-ENJ23ELE.js"}

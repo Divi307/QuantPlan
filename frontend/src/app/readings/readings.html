@@ -1,0 +1,171 @@
+<div class="head">
+  <h2>What Gemma read</h2>
+  <p class="hint">Compare it with the drawing and correct anything that is wrong. The cost follows your changes.</p>
+</div>
+
+@if (failed().length) {
+  <div class="alert" role="alert">
+    <strong>Some sheets could not be read</strong>
+    <ul>
+      @for (s of failed(); track s.name) { <li>{{ s.name }}: {{ s.error }}</li> }
+    </ul>
+    Press Read drawings again to retry. Sheets that worked are not read twice.
+  </div>
+}
+
+@if (good().length > 1) {
+  <nav class="sheets" aria-label="Sheets">
+    @for (s of good(); track s.name) {
+      <button type="button" [attr.aria-current]="s.name === store.selected() ? 'true' : null" (click)="store.selected.set(s.name)">
+        @if (s.image) { <img [src]="'/images/' + s.image" alt="" /> }
+        <span>{{ s.name }}</span>
+      </button>
+    }
+  </nav>
+}
+
+<div class="desk">
+  @if (sheet(); as s) {
+    <article class="drawing">
+      @if (s.image) {
+        <a [href]="'/images/' + s.image" target="_blank" rel="noopener" [attr.aria-label]="'Open ' + s.name + ' in a new tab'">
+          <img [src]="'/images/' + s.image" [alt]="'The drawing ' + s.name" />
+        </a>
+      }
+      <h3>{{ s.name }}</h3>
+      <p class="hint">{{ kindName(s.kind) }}</p>
+      <p>{{ s.summary }}</p>
+      <details>
+        <summary>How Gemma read it</summary>
+        <ol>
+          @for (step of s.steps; track $index) { <li>{{ step }}</li> }
+        </ol>
+      </details>
+      @if (notes().length) {
+        <details>
+          <summary>Gemma's notes on all sheets ({{ notes().length }})</summary>
+          <ul>
+            @for (note of notes(); track $index) { <li>{{ note }}</li> }
+          </ul>
+        </details>
+      }
+    </article>
+  }
+
+  <div class="tables">
+    <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false">
+      <mat-tab [label]="'Walls (' + walls().length + ')'">
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th>Tag</th><th class="num">Length (mm)</th><th>On the drawing</th><th>Check</th><th></th></tr></thead>
+            <tbody>
+              @for (row of walls(); track row.id) {
+                <tr>
+                  <td>
+                    <select class="field" aria-label="Wall tag" (change)="store.updateRow('walls', row.id, { label: text($event) })">
+                      @for (tag of options('walls', row.label); track tag) { <option [value]="tag" [selected]="tag === row.label">{{ tag || 'Choose' }}</option> }
+                    </select>
+                  </td>
+                  <td><input class="field" type="number" min="0" aria-label="Length in mm" [value]="row.length_mm" (input)="store.updateRow('walls', row.id, { length_mm: number($event) })" /></td>
+                  <td class="plain">{{ row.source_text }}</td>
+                  <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
+                  <td><button matButton type="button" (click)="store.removeRow('walls', row.id)" [attr.aria-label]="'Delete wall ' + row.label + ' ' + row.length_mm">Delete</button></td>
+                </tr>
+              } @empty { <tr><td colspan="5" class="hint">No walls on this sheet.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <button matButton type="button" (click)="store.addRow('walls')">Add a wall</button>
+      </mat-tab>
+
+      <mat-tab [label]="'Doors and windows (' + openings().length + ')'">
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th>Tag</th><th class="num">Count</th><th>Check</th><th></th></tr></thead>
+            <tbody>
+              @for (row of openings(); track row.id) {
+                <tr>
+                  <td>
+                    <select class="field" aria-label="Door or window tag" (change)="store.updateRow('openings', row.id, { label: text($event) })">
+                      @for (tag of options('openings', row.label); track tag) { <option [value]="tag" [selected]="tag === row.label">{{ tag || 'Choose' }}</option> }
+                    </select>
+                  </td>
+                  <td><input class="field" type="number" min="0" step="1" aria-label="Count" [value]="row.count" (input)="store.updateRow('openings', row.id, { count: number($event) })" /></td>
+                  <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
+                  <td><button matButton type="button" (click)="store.removeRow('openings', row.id)" [attr.aria-label]="'Delete ' + row.label">Delete</button></td>
+                </tr>
+              } @empty { <tr><td colspan="4" class="hint">No doors or windows on this sheet.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <button matButton type="button" (click)="store.addRow('openings')">Add a door or window</button>
+      </mat-tab>
+
+      <mat-tab [label]="'Slabs (' + slabs().length + ')'">
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th>Tag</th><th class="num">Length (mm)</th><th class="num">Width (mm)</th><th class="num">Area (m²)</th><th>Check</th><th></th></tr></thead>
+            <tbody>
+              @for (row of slabs(); track row.id) {
+                <tr>
+                  <td>
+                    <select class="field" aria-label="Slab tag" (change)="store.updateRow('slabs', row.id, { label: text($event) })">
+                      @for (tag of options('slabs', row.label); track tag) { <option [value]="tag" [selected]="tag === row.label">{{ tag || 'Choose' }}</option> }
+                    </select>
+                  </td>
+                  <td><input class="field" type="number" min="0" aria-label="Length in mm" [value]="row.length_mm" (input)="store.updateRow('slabs', row.id, { length_mm: number($event) })" /></td>
+                  <td><input class="field" type="number" min="0" aria-label="Width in mm" [value]="row.width_mm" (input)="store.updateRow('slabs', row.id, { width_mm: number($event) })" /></td>
+                  <td><input class="field" type="number" min="0" aria-label="Area in square metres" [value]="row.area_m2" (input)="store.updateRow('slabs', row.id, { area_m2: number($event) })" /></td>
+                  <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
+                  <td><button matButton type="button" (click)="store.removeRow('slabs', row.id)" [attr.aria-label]="'Delete slab ' + row.label">Delete</button></td>
+                </tr>
+              } @empty { <tr><td colspan="6" class="hint">No slab on this sheet.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <p class="hint">The area is only used when the length or width is empty.</p>
+        <button matButton type="button" (click)="store.addRow('slabs')">Add a slab</button>
+      </mat-tab>
+
+      <mat-tab [label]="'Tags and sizes (' + tags().length + ')'">
+        <p class="hint legend">
+          Tags apply to all sheets.
+          @if (assumedCount()) { <span class="mark">Standard</span> means it was not written on the drawing, so a standard value is used. }
+        </p>
+        <div class="scroll">
+          <table class="data">
+            <thead><tr><th>Tag</th><th>Type</th><th>Side</th>@for (s of sizeFields; track s.field) { <th class="num">{{ s.name }} (mm)</th> }</tr></thead>
+            <tbody>
+              @for (row of tags(); track row.tag) {
+                <tr>
+                  <td class="plain"><strong>{{ row.tag }}</strong></td>
+                  <td>
+                    <select class="field wide" [class.assumed]="row.label.assumed.includes('type')" [attr.aria-label]="'Type of ' + row.tag" (change)="store.updateLabel(row.tag, { type: $any(text($event)) })">
+                      @for (type of types; track type) { <option [value]="type" [selected]="type === row.label.type">{{ kindName(type) }}</option> }
+                    </select>
+                  </td>
+                  <td>
+                    @if (row.label.type === 'wall') {
+                      <select class="field wide" [class.assumed]="row.label.assumed.includes('wall_kind')" [attr.aria-label]="'Side of ' + row.tag" (change)="store.updateLabel(row.tag, { wall_kind: $any(text($event)) })">
+                        <option value="external" [selected]="row.label.wall_kind !== 'internal'">Outside</option>
+                        <option value="internal" [selected]="row.label.wall_kind === 'internal'">Inside</option>
+                      </select>
+                    }
+                  </td>
+                  @for (s of sizeFields; track s.field) {
+                    <td class="num">
+                      @if (uses(row.label, s.field)) {
+                        <input class="field" type="number" min="0" [class.assumed]="row.label.assumed.includes(s.field)" [attr.aria-label]="s.name + ' of ' + row.tag + ' in mm'" [value]="row.label[s.field]" (input)="setSize(row.tag, s.field, $event)" />
+                        @if (row.label.assumed.includes(s.field)) { <span class="mark">Standard</span> }
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  </div>
+</div>

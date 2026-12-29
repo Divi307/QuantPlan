@@ -1,0 +1,63 @@
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { Cost } from './cost/cost';
+import { Rates } from './rates/rates';
+import { Readings } from './readings/readings';
+import { RupeesPipe } from './rupees';
+import { Store } from './store';
+import { Upload } from './upload/upload';
+
+@Component({
+  selector: 'app-root',
+  imports: [Upload, Readings, Rates, Cost, RupeesPipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header>
+      <div class="bar">
+        <h1>QuantPlan</h1>
+        @if (store.boq(); as boq) {
+          <a class="total" href="#cost" (click)="toCost($event)">Total cost <strong>{{ boq.total_cost | rupees }}</strong></a>
+        } @else {
+          <p>Quantities and cost from building drawings</p>
+        }
+      </div>
+    </header>
+    <main>
+      <app-upload />
+      @if (store.project()) {
+        <app-readings />
+        <app-rates />
+        @if (store.priced()) {
+          <app-cost id="cost" />
+        }
+      }
+    </main>
+  `,
+  styles: `
+    header { position: sticky; top: 0; z-index: 10; background: var(--ink); color: #fff; }
+    .bar {
+      display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1.5rem;
+      max-width: 88rem; margin: 0 auto; padding: 0.75rem 1.5rem;
+    }
+    h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.4; }
+    p { color: #c9d8e2; }
+    .total { color: #fff; text-decoration: none; font-variant-numeric: tabular-nums; }
+    .total strong { font-size: 1.25rem; font-weight: 600; margin-left: 0.375rem; }
+    .total:hover { text-decoration: underline; }
+    .total:focus-visible { outline-color: #fff; }
+    main { display: grid; gap: 3.5rem; max-width: 88rem; margin: 0 auto; padding: 2.5rem 1.5rem 5rem; }
+    main > * { min-width: 0; }
+    #cost { scroll-margin-top: 5rem; }
+    @media (max-width: 600px) {
+      .bar { padding: 0.5rem 1rem; }
+      main { padding: 1.5rem 1rem 3rem; gap: 2.5rem; }
+    }
+  `,
+})
+export class App {
+  protected readonly store = inject(Store);
+
+  protected toCost(event: Event): void {
+    event.preventDefault();
+    document.getElementById('cost')?.scrollIntoView();
+  }
+}
