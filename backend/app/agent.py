@@ -2,8 +2,8 @@
 import hashlib
 import time
 
-from app import gemma_client
-from app.gemma_client import Update, no_update
+from app import config, gemma_client
+from app.gemma_client import Control, Update, no_update
 from app.schemas import ExtractionResult
 
 MIN_WALL_MM, MAX_WALL_MM = 100, 100_000
@@ -75,10 +75,17 @@ def _describe(ex: ExtractionResult, seconds: float) -> str:
 
 
 def _relook(image: bytes, first: ExtractionResult, problems: list[str],
-            steps: list[str], on_update: Update) -> tuple[ExtractionResult, list[str], list[str]]:
+            steps: list[str], on_update: Update, control: Control | None) -> tuple[ExtractionResult, list[str], list[str]]:
     """Ask Gemma once more. Returns the reading to use, its problems, and Gemma's notes."""
+    if control:
+        control.left_s = min(control.left_s, config.RELOOK_LIMIT_S)
     try:
-        answer = gemma_client.review(image, first, problems, on_update=on_update)
+        answer = gemma_client.review(image, first, problems, on_update=on_update, control=control)
+    except gemma_client.Removed:
+        raise
+    except gemma_client.TookTooLong:
+        steps.append("Re-look: stopped, because Gemma took too long; the first reading is used.")
+        return first, problems, []
     except Exception as e:  # a failed re-look must never lose the first reading
         steps.append(f"Re-look skipped ({e}); the first reading is used.")
         return first, problems, []
@@ -101,14 +108,14 @@ def _relook(image: bytes, first: ExtractionResult, problems: list[str],
 
 
 def read_sheet(image: bytes, review: bool = True,
-               on_update: Update = no_update) -> tuple[ExtractionResult, list[str]]:
+               on_update: Update = no_update, control: Control | None = None) -> tuple[ExtractionResult, list[str]]:
     """Read one sheet. Returns the reading and a log of the agent's steps."""
     key = (hashlib.sha256(image).hexdigest(), review)
     if key in _cache:
         return _cache[key]
 
     start = time.perf_counter()
-    reading = gemma_client.extract(image, on_update=on_update)
+    reading = gemma_client.extract(image, on_update=on_update, control=control)
     steps = [_describe(reading, time.perf_counter() - start)]
 
     on_update("checking", "")
@@ -120,7 +127,7 @@ def read_sheet(image: bytes, review: bool = True,
         steps.append(f"Check: {len(problems)} problem(s): {' | '.join(problems)}")
         if review:
             on_update("relook", problems[0])
-            reading, problems, notes = _relook(image, reading, problems, steps, on_update)
+            reading, problems, notes = _relook(image, reading, problems, steps, on_update, control)
         else:
             steps.append("Re-look: turned off; the problems are listed as warnings.")
 

@@ -1,28 +1,11 @@
-<div class="head">
-  <h2>What Gemma read</h2>
-  <p class="hint">Compare it with the drawing and correct anything that is wrong. The cost follows your changes.</p>
+<div class="ask">
+  <h3>Did Gemma read this correctly?</h3>
+  <p>
+    It found {{ found() }}.
+    @if (unsureCount()) { <span class="mark">⚠ {{ unsureCount() }} marked unsure</span> }
+  </p>
+  <p class="hint">Compare the table with the drawing. Correct a value by typing over it, or add what is missing. Then tick “Readings are correct” to open the next step.</p>
 </div>
-
-@if (failed().length) {
-  <div class="alert" role="alert">
-    <strong>Some sheets could not be read</strong>
-    <ul>
-      @for (s of failed(); track s.name) { <li>{{ s.name }}: {{ s.error }}</li> }
-    </ul>
-    Press Read drawings again to retry. Sheets that worked are not read twice.
-  </div>
-}
-
-@if (good().length > 1) {
-  <nav class="sheets" aria-label="Sheets">
-    @for (s of good(); track s.name) {
-      <button type="button" [attr.aria-current]="s.name === store.selected() ? 'true' : null" (click)="store.selected.set(s.name)">
-        @if (s.image) { <img [src]="'/images/' + s.image" alt="" /> }
-        <span>{{ s.name }}</span>
-      </button>
-    }
-  </nav>
-}
 
 <div class="desk">
   @if (sheet(); as s) {
@@ -43,7 +26,7 @@
       </details>
       @if (notes().length) {
         <details>
-          <summary>Gemma's notes on all sheets ({{ notes().length }})</summary>
+          <summary>Gemma's notes on all drawings ({{ notes().length }})</summary>
           <ul>
             @for (note of notes(); track $index) { <li>{{ note }}</li> }
           </ul>
@@ -71,7 +54,7 @@
                   <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
                   <td><button matButton type="button" (click)="store.removeRow('walls', row.id)" [attr.aria-label]="'Delete wall ' + row.label + ' ' + row.length_mm">Delete</button></td>
                 </tr>
-              } @empty { <tr><td colspan="5" class="hint">No walls on this sheet.</td></tr> }
+              } @empty { <tr><td colspan="5" class="hint">No walls on this drawing.</td></tr> }
             </tbody>
           </table>
         </div>
@@ -94,7 +77,7 @@
                   <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
                   <td><button matButton type="button" (click)="store.removeRow('openings', row.id)" [attr.aria-label]="'Delete ' + row.label">Delete</button></td>
                 </tr>
-              } @empty { <tr><td colspan="4" class="hint">No doors or windows on this sheet.</td></tr> }
+              } @empty { <tr><td colspan="4" class="hint">No doors or windows on this drawing.</td></tr> }
             </tbody>
           </table>
         </div>
@@ -119,7 +102,7 @@
                   <td class="plain">@if (isUnsure(row.confidence)) { <span class="mark">⚠ Unsure</span> }</td>
                   <td><button matButton type="button" (click)="store.removeRow('slabs', row.id)" [attr.aria-label]="'Delete slab ' + row.label">Delete</button></td>
                 </tr>
-              } @empty { <tr><td colspan="6" class="hint">No slab on this sheet.</td></tr> }
+              } @empty { <tr><td colspan="6" class="hint">No slab on this drawing.</td></tr> }
             </tbody>
           </table>
         </div>
@@ -129,7 +112,7 @@
 
       <mat-tab [label]="'Tags and sizes (' + tags().length + ')'">
         <p class="hint legend">
-          Tags apply to all sheets.
+          Tags and their sizes are shared by all drawings.
           @if (assumedCount()) { <span class="mark">Standard</span> means it was not written on the drawing, so a standard value is used. }
         </p>
         <div class="scroll">

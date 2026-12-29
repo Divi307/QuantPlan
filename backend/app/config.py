@@ -19,6 +19,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 ENABLE_THINKING = os.getenv("ENABLE_THINKING", "").lower() == "true"
 
 MAX_IMAGE_SIDE_PX = 2000
+READ_LIMIT_S = 300  # for one sheet, counted while Gemma is answering
+RELOOK_LIMIT_S = 60  # of it for the second look; Gemma can go round in circles there
 
 # The built Angular app; served by the backend when it exists.
 STATIC_DIR = Path(os.getenv("STATIC_DIR") or BACKEND_DIR.parent / "frontend" / "dist" / "frontend" / "browser")

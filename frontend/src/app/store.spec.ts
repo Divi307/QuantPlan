@@ -2,41 +2,63 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { Api } from './api';
-import { LabelDef, Project, ReadJob } from './models';
-import { Store } from './store';
+import { LabelDef, Project, ReadJob, SheetProgress } from './models';
+import { Chosen, Store } from './store';
 
+const chosen = (name: string, over: Partial<Chosen> = {}): Chosen => ({
+  file: new File(['x'], name), total: null, checking: false, pages: null, error: '', ...over,
+});
 const label = (over: Partial<LabelDef>): LabelDef => ({
   type: 'wall', wall_kind: null, material: null, thickness_mm: null, height_mm: null, width_mm: null, assumed: [], ...over,
 });
-const project = (): Project => ({
+const W1 = label({ wall_kind: 'external', thickness_mm: 230, height_mm: 3000, assumed: ['thickness_mm', 'height_mm'] });
+/** "set.pdf p2" is page 2 of a PDF with 4 pages. */
+const sheetOf = (name: string) => {
+  const [file, page] = name.split(' p');
+  return { id: name, name, file, page: page ? Number(page) : null, pages: page ? 4 : null };
+};
+const project = (...names: string[]): Project => ({
   extraction: {
-    scale_note: '', warnings: [],
-    walls: [{ label: 'W1', length_mm: 5000, source_text: '5000', confidence: 0.9, sheet: 'a.png' }],
-    openings: [], slabs: [],
+    scale_note: '', warnings: [], openings: [], slabs: [],
+    walls: names.map((sheet) => ({ label: 'W1', length_mm: 5000, source_text: '5000', confidence: 0.9, sheet })),
   },
-  labels: { W1: label({ wall_kind: 'external', thickness_mm: 230, height_mm: 3000, assumed: ['thickness_mm', 'height_mm'] }) },
-  sheets: [{ name: 'a.png', ok: true, error: '', kind: 'floor_plan', summary: '', steps: [], image: '' }],
+  labels: { W1 },
+  sheets: names.map((name) => ({ ...sheetOf(name), kind: 'floor_plan', summary: '', steps: [], image: '' })),
 });
-const job = (over: Partial<ReadJob>): ReadJob => ({ status: 'done', sheets: [], project: project(), error: '', ...over });
+const progress = (name: string, state: SheetProgress['state'], error = ''): SheetProgress => ({
+  ...sheetOf(name), state, percent: 0, activity: '', error, found: { tags: 0, walls: 0, openings: 0, slabs: 0 },
+});
+/** A queue where `read` drawings are done and `open` ones are not. */
+const job = (read: string[], open: string[] = [], over: Partial<Project> = {}): ReadJob => ({
+  status: open.length ? 'running' : 'done',
+  sheets: [...read.map((n) => progress(n, 'done')), ...open.map((n) => progress(n, 'reading'))],
+  project: read.length ? { ...project(...read), ...over } : null,
+});
 
 describe('Store', () => {
   const api = {
     defaults: vi.fn(() => of({ rates: { brick_per_nos: 8 }, norms: {} })),
-    read: vi.fn(() => of({ job_id: 'j1' })),
-    job: vi.fn(() => of(job({}))),
+    pdfPages: vi.fn(() => of({ pages: 4 })),
+    read: vi.fn((..._: unknown[]) => of({ job_id: 'j1' })),
+    job: vi.fn(() => of(job(['a.png']))),
+    removeSheet: vi.fn((..._: unknown[]) => of(job([]))),
     quantities: vi.fn(() => of({ items: [], breakdown: {}, total_cost: 1 })),
   };
   let store: Store;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    api.job.mockReset().mockImplementation(() => of(job({})));
+    api.job.mockReset().mockImplementation(() => of(job(['a.png'])));
+    api.read.mockClear();
     api.quantities.mockClear();
     TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
     store = TestBed.inject(Store);
-    store.files.set([new File(['x'], 'a.png')]);
+    store.files.set([chosen('a.png')]);
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    api.job.mockImplementation(() => of(job([])));
+    vi.useRealTimers();
+  });
 
   async function settle(ms = 300): Promise<void> {
     TestBed.tick();
@@ -48,7 +70,7 @@ describe('Store', () => {
     await settle();
     expect(api.quantities).not.toHaveBeenCalled();
 
-    store.priced.set(true);
+    store.calculate();
     await settle();
     expect(api.quantities).toHaveBeenCalledTimes(1);
 
@@ -62,7 +84,7 @@ describe('Store', () => {
 
   it('counts empty numbers as 0', async () => {
     await store.read();
-    store.priced.set(true);
+    store.calculate();
     store.setRate('brick_per_nos', null);
     store.updateRow('walls', store.walls()[0].id, { length_mm: null });
     expect(store.payload()!.rates).toEqual({ brick_per_nos: 0 });
@@ -76,10 +98,10 @@ describe('Store', () => {
     expect(store.labels()['W1'].assumed).toEqual(['thickness_mm']);
   });
 
-  it('marks rows added by hand and gives them the selected sheet', async () => {
+  it('marks rows added by hand and gives them the drawing on show', async () => {
     await store.read();
     store.addRow('walls');
-    store.priced.set(true);
+    store.calculate();
     expect(store.payload()!.extraction.walls[1]).toEqual({
       label: 'W1', length_mm: 0, source_text: '(added by hand)', confidence: 1, sheet: 'a.png',
     });
@@ -88,37 +110,176 @@ describe('Store', () => {
   it('leaves out rows without a tag', async () => {
     await store.read();
     store.addRow('slabs'); // there is no slab tag to choose
-    store.priced.set(true);
+    store.calculate();
     expect(store.payload()!.extraction.slabs).toEqual([]);
   });
 
-  it('clears old edits when new drawings are read', async () => {
+  it('opens a tab as soon as a drawing is read, and keeps the edits when the next one arrives', async () => {
+    api.job.mockImplementation(() => of(job(['b.png'], ['a.png'])));
     await store.read();
-    store.priced.set(true);
-    store.addRow('walls');
-    await store.read();
-    expect(store.walls().length).toBe(1);
-    expect(store.priced()).toBe(false);
-  });
+    expect(store.sheets().map((s) => s.name)).toEqual(['b.png']);
+    expect(store.selected()).toBe('b.png');
+    expect(store.reading()).toBe(true);
+    store.updateTab({ confirmed: true, step: 1 });
+    store.updateRow('walls', store.walls()[0].id, { length_mm: 7000 });
+    store.updateLabel('W1', { height_mm: 2800 });
 
-  it('keeps asking while the job runs, and survives a lost connection', async () => {
-    api.job
-      .mockImplementationOnce(() => of(job({ status: 'running', project: null })))
-      .mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 0 })));
-    const reading = store.read();
-    await vi.advanceTimersByTimeAsync(2000);
-    await reading;
-    expect(api.job).toHaveBeenCalledTimes(3);
-    expect(store.project()).not.toBeNull();
-    expect(store.readError()).toBe('');
-  });
-
-  it('keeps the earlier project when a new reading fails', async () => {
-    await store.read();
-    api.job.mockImplementation(() => of(job({ status: 'failed', project: null, error: 'No sheet could be read.' })));
-    await store.read();
-    expect(store.readError()).toBe('No sheet could be read.');
-    expect(store.project()).not.toBeNull();
+    // the second drawing gives W1 a thickness
+    api.job.mockImplementation(() => of(job(['b.png', 'a.png'], [], { labels: { W1: { ...W1, thickness_mm: 200, assumed: ['height_mm'] } } })));
+    await settle(1100);
+    expect(store.sheets().map((s) => s.name)).toEqual(['b.png', 'a.png']);
+    expect(store.selected()).toBe('b.png');
+    expect(store.tab()).toEqual({ confirmed: true, step: 1, priced: false });
+    expect(store.walls().map((w) => [w.sheet, w.length_mm])).toEqual([['b.png', 7000], ['a.png', 5000]]);
+    expect(store.labels()['W1']).toMatchObject({ height_mm: 2800, thickness_mm: 200, assumed: [] });
     expect(store.reading()).toBe(false);
+  });
+
+  it('does not price again just because the queue moves on', async () => {
+    api.job.mockImplementation(() => of(job(['a.png'], ['b.png'])));
+    await store.read();
+    store.calculate();
+    await settle(5000);
+    expect(api.quantities).toHaveBeenCalledTimes(1);
+  });
+
+  it('has its own steps and bill for every drawing, and one for all', async () => {
+    api.job.mockImplementation(() => of(job(['a.png', 'b.png'])));
+    await store.read();
+    store.calculate();
+    const priced = () => store.payload()?.extraction.walls.map((w) => w.sheet);
+    expect(priced()).toEqual(['a.png']);
+    store.select('b.png');
+    expect(store.tab().confirmed).toBe(false);
+    expect(priced()).toEqual(['a.png']); // b.png has no bill yet
+    store.calculate();
+    expect(priced()).toEqual(['b.png']);
+    store.showBillFor('all');
+    expect(priced()).toEqual(['a.png', 'b.png']);
+    store.select('a.png'); // the combined bill stays
+    expect(store.bill()).toBe('all');
+    store.showBillFor({ file: 'b.png', page: null });
+    expect(priced()).toEqual(['b.png']);
+  });
+
+  it('has a bill for a whole PDF and for each of its pages', async () => {
+    api.job.mockImplementation(() => of(job(['set.pdf p1', 'set.pdf p3', 'a.png'])));
+    await store.read();
+    for (const name of ['set.pdf p1', 'set.pdf p3', 'a.png']) {
+      store.select(name);
+      store.calculate();
+    }
+    const priced = () => store.payload()?.extraction.walls.map((w) => w.sheet);
+    expect(store.billFiles().map((f) => [f.file, f.pages, f.calculated.length])).toEqual([['set.pdf', 4, 2], ['a.png', null, 1]]);
+    store.showBillFor({ file: 'set.pdf', page: null });
+    expect(priced()).toEqual(['set.pdf p1', 'set.pdf p3']);
+    await settle();
+    expect(store.boqName()).toBe('set.pdf (2 pages)');
+    store.showBillFor({ file: 'set.pdf', page: 3 });
+    expect(priced()).toEqual(['set.pdf p3']);
+    await settle();
+    expect(store.boqName()).toBe('set.pdf, page 3');
+  });
+
+  it('sends the chosen PDF pages, and nothing while they are wrong', async () => {
+    store.files.set([]);
+    store.choose([new File(['x'], 'set.pdf'), new File(['x'], 'a.png')]);
+    const [pdf] = store.files();
+    expect(pdf.total).toBe(4);
+    store.updateChosen(pdf.file, { pages: '2, 9' });
+    expect(store.filesProblem()).not.toBe('');
+    store.updateChosen(pdf.file, { pages: '4, 2' });
+    expect(store.filesProblem()).toBe('');
+    await store.read();
+    expect(api.read.mock.calls[0][1]).toEqual([[2, 4], []]);
+  });
+
+  it('names a damaged PDF, and limits the number of drawings', () => {
+    api.pdfPages.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 400, error: { detail: "It can't be opened." } })));
+    store.files.set([]);
+    store.choose([new File(['x'], 'bad.pdf')]);
+    expect(store.files()[0].error).toBe("It can't be opened.");
+    expect(store.filesProblem()).not.toBe('');
+    store.files.set([chosen('long.pdf', { total: 31 })]);
+    expect(store.filesProblem()).toContain('31 drawings');
+    store.files.set([chosen('long.pdf', { total: 31, pages: '31' })]);
+    expect(store.filesProblem()).toBe('');
+  });
+
+  it('starts a new calculation without the old drawings, but with the rates', async () => {
+    await store.read();
+    store.setRate('brick_per_nos', 12);
+    store.updateLabel('W1', { height_mm: 2800 });
+    store.calculate();
+    expect(store.finished()).toBe(true);
+    store.startNew();
+    expect([store.project(), store.job(), store.walls(), store.payload()]).toEqual([null, null, [], null]);
+    expect(store.rates()).toEqual({ brick_per_nos: 12 });
+    store.files.set([chosen('a.png')]);
+    await store.read();
+    expect(api.read.mock.calls.at(-1)![3]).toBe('');
+    expect(store.tab().confirmed).toBe(false);
+    expect(store.labels()['W1'].height_mm).toBe(3000);
+  });
+
+  it('removes a drawing that is being read, even if a late answer still has it', async () => {
+    api.job.mockImplementation(() => of(job(['a.png'], ['b.png', 'c.png'])));
+    await store.read();
+    api.removeSheet.mockImplementationOnce(() => of(job(['a.png'], ['c.png'])));
+    await store.remove(store.job()!.sheets[1]);
+    expect(api.removeSheet).toHaveBeenCalledWith('j1', 'b.png');
+    await settle(1100);
+    expect(store.job()!.sheets.map((s) => s.name)).toEqual(['a.png', 'c.png']);
+  });
+
+  it('closes the tab of a removed drawing and shows the next one', async () => {
+    api.job.mockImplementation(() => of(job(['a.png', 'b.png'])));
+    await store.read();
+    api.removeSheet.mockImplementationOnce(() => of(job(['b.png'])));
+    await store.remove(store.job()!.sheets[0]);
+    expect(store.selected()).toBe('b.png');
+    expect(store.walls().map((w) => w.sheet)).toEqual(['b.png']);
+    api.removeSheet.mockImplementationOnce(() => of(job([])));
+    await store.remove(store.job()!.sheets[0]);
+    expect(store.project()).toBeNull();
+  });
+
+  it('keeps a drawing and its edits when it could not be removed', async () => {
+    await store.read();
+    store.updateRow('walls', store.walls()[0].id, { length_mm: 7000 });
+    api.removeSheet.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 0 })));
+    await store.remove(store.job()!.sheets[0]);
+    expect(store.readError()).toContain('a.png was not removed');
+    expect(store.walls()[0].length_mm).toBe(7000);
+  });
+
+  it('adds later drawings to the same queue', async () => {
+    await store.read();
+    expect(store.files()).toEqual([]);
+    store.files.set([chosen('b.png')]);
+    await store.read();
+    expect(api.read.mock.calls.map((c) => c[3])).toEqual(['', 'j1']);
+  });
+
+  it('keeps asking when the connection is lost, and says so', async () => {
+    api.job.mockImplementation(() => of(job([], ['a.png'])));
+    await store.read();
+    api.job.mockImplementation(() => throwError(() => new HttpErrorResponse({ status: 0 })));
+    await settle(6000);
+    expect(store.readError()).toContain("can't be reached");
+    api.job.mockImplementation(() => of(job(['a.png'])));
+    await settle(1100);
+    expect(store.readError()).toBe('');
+    expect(store.project()).not.toBeNull();
+  });
+
+  it('keeps what was read when the server has lost the job', async () => {
+    api.job.mockImplementation(() => of(job(['a.png'], ['b.png'])));
+    await store.read();
+    api.job.mockImplementation(() => throwError(() => new HttpErrorResponse({ status: 404, error: { detail: 'Gone.' } })));
+    await settle(1100);
+    expect(store.readError()).toBe('Gone.');
+    expect(store.reading()).toBe(false);
+    expect(store.sheets().length).toBe(1);
   });
 });

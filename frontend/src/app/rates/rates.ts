@@ -17,11 +17,8 @@ const NAMES: Record<string, [name: string, unit: string]> = {
   imports: [MatButtonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="head">
-      <h2>Rates</h2>
-      <p class="hint">These are placeholder prices. Change them to your local rates.</p>
-    </div>
     <div class="card">
+      <p class="hint">These are placeholder prices. Change them to your local rates, then calculate the cost. All drawings use the same rates.</p>
       <table class="data">
         <thead><tr><th>Material</th><th class="num">Rate (₹)</th><th>Unit</th></tr></thead>
         <tbody>
@@ -34,15 +31,16 @@ const NAMES: Record<string, [name: string, unit: string]> = {
           }
         </tbody>
       </table>
-      @if (!store.priced()) {
-        <button matButton="filled" type="button" (click)="store.priced.set(true)">Calculate cost</button>
+      @if (!store.tab().priced) {
+        <button matButton="filled" type="button" (click)="store.calculate()">Calculate cost</button>
+      } @else {
+        <p class="hint">The cost below follows every change you make.</p>
       }
     </div>
   `,
   styles: `
     :host { display: grid; gap: 1.5rem; }
-    .head { display: grid; gap: 0.25rem; }
-    .card { display: grid; gap: 1.5rem; justify-items: start; max-width: 34rem; padding: 1.25rem; background: var(--paper); }
+    .card { display: grid; gap: 1.5rem; justify-items: start; width: 100%; max-width: 34rem; margin-inline: auto; padding: 1.25rem; background: var(--paper); }
     .unit { padding-left: 0.5rem; color: var(--ink-soft); white-space: nowrap; }
   `,
 })

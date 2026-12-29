@@ -11,15 +11,28 @@ export class Api {
     return this.http.get<Defaults>('/defaults');
   }
 
-  read(files: File[], review: boolean): Observable<{ job_id: string }> {
+  pdfPages(file: File): Observable<{ pages: number }> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<{ pages: number }>('/pdf', form);
+  }
+
+  /** Queue drawings, in a new job or in the one that is given. `pages`: for every file the PDF pages, or [] for all. */
+  read(files: File[], pages: number[][], review: boolean, jobId: string): Observable<{ job_id: string }> {
     const form = new FormData();
     files.forEach((file) => form.append('files', file, file.name));
     form.append('review', String(review));
+    form.append('job_id', jobId);
+    form.append('pages', JSON.stringify(pages));
     return this.http.post<{ job_id: string }>('/read', form);
   }
 
   job(id: string): Observable<ReadJob> {
     return this.http.get<ReadJob>(`/jobs/${id}`);
+  }
+
+  removeSheet(jobId: string, sheetId: string): Observable<ReadJob> {
+    return this.http.delete<ReadJob>(`/jobs/${jobId}/sheets/${sheetId}`);
   }
 
   quantities(request: QuantitiesRequest): Observable<Boq> {

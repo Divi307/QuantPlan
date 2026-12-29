@@ -40,6 +40,10 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
 body {
   margin: 0;
   background: var(--film);
@@ -96,8 +100,25 @@ table.data {
   &::-webkit-inner-spin-button { appearance: none; }
   &.wide { min-width: 6.75rem; }
   &:focus { border-color: var(--teal); outline: 2px solid var(--teal); outline-offset: 0; }
+  &[aria-invalid='true'] { border-color: var(--brick); outline-color: var(--brick); }
   &.assumed { background: var(--ochre-tint); border-color: var(--ochre); }
 }
+
+/* A button that looks like a link */
+.link {
+  border: 0;
+  padding: 0.25rem;
+  background: none;
+  color: var(--teal);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover:enabled { text-decoration: underline; }
+  &:disabled { color: var(--ink-soft); cursor: default; }
+}
+
+.problem { color: var(--brick); font-weight: 500; line-height: 1.35; }
+.problem:empty { display: none; }
 
 .mark {
   display: inline-block;

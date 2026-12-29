@@ -33,13 +33,13 @@ def gemma(monkeypatch):
     fake = Fake()
     fake.reviews = []
 
-    def review(image, previous, problems, on_update=None):
+    def review(image, previous, problems, on_update=None, control=None):
         fake.reviews.append(problems)
         if isinstance(fake.answer, Exception):
             raise fake.answer
         return fake.answer
 
-    monkeypatch.setattr(gemma_client, "extract", lambda image, use_cache=True, on_update=None: fake.reading)
+    monkeypatch.setattr(gemma_client, "extract", lambda image, use_cache=True, on_update=None, control=None: fake.reading)
     monkeypatch.setattr(gemma_client, "review", review)
     return fake
 

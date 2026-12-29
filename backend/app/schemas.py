@@ -1,4 +1,5 @@
 """All JSON shapes used by the app."""
+import secrets
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
@@ -104,14 +105,17 @@ class Boq(BaseModel):
 
 
 class Sheet(BaseModel):
+    """A sheet that was read."""
+    id: str
     name: str
-    ok: bool
-    error: str = ""
+    file: str
+    page: int | None = None  # only for PDFs, like `pages`, the number of pages in the file
+    pages: int | None = None
     kind: str = ""
     summary: str = ""
     steps: list[str] = []
     image: str = ""  # id of the preview, "" if there is none
-    _reading: ExtractionResult | None = PrivateAttr(default=None)  # for merging, never sent
+    _reading: ExtractionResult = PrivateAttr()  # for merging, never sent
 
 
 class Project(BaseModel):
@@ -129,18 +133,27 @@ class Found(BaseModel):
 
 
 class SheetProgress(BaseModel):
+    id: str = Field(default_factory=lambda: secrets.token_urlsafe(8))
     name: str
+    file: str = ""
+    page: int | None = None
+    pages: int | None = None
     state: Literal["waiting", "reading", "done", "failed"] = "waiting"
     percent: int = 0
     activity: str = "Waiting for its turn"
     found: Found = Found()
+    error: str = ""  # why it could not be read
 
 
 class ReadJob(BaseModel):
-    status: Literal["running", "done", "failed"] = "running"
-    sheets: list[SheetProgress]
+    """A queue of sheets. `project` holds the sheets read so far, in the order they were finished."""
+    status: Literal["running", "done"] = "running"
+    sheets: list[SheetProgress] = []
     project: Project | None = None
-    error: str = ""
+
+
+class PdfInfo(BaseModel):
+    pages: int
 
 
 class JobStarted(BaseModel):
