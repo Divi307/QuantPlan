@@ -1,0 +1,63 @@
+{
+  "kind": "scan",
+  "wall_segments": [
+    {
+      "label": "W1",
+      "length_mm": 9000
+    },
+    {
+      "label": "W1",
+      "length_mm": 9000
+    },
+    {
+      "label": "W1",
+      "length_mm": 6000
+    },
+    {
+      "label": "W1",
+      "length_mm": 6000
+    },
+    {
+      "label": "W2",
+      "length_mm": 6000
+    }
+  ],
+  "wall_length_mm_per_label": {
+    "W1": 30000,
+    "W2": 6000
+  },
+  "opening_counts": {
+    "D1": 1,
+    "D2": 1,
+    "WN1": 3
+  },
+  "slabs": [
+    {
+      "label": "S1",
+      "length_mm": 9000,
+      "width_mm": 6000
+    }
+  ],
+  "label_types": {
+    "W1": {
+      "type": "wall",
+      "wall_kind": "external"
+    },
+    "W2": {
+      "type": "wall",
+      "wall_kind": "internal"
+    },
+    "D1": {
+      "type": "door"
+    },
+    "D2": {
+      "type": "door"
+    },
+    "WN1": {
+      "type": "window"
+    },
+    "S1": {
+      "type": "slab"
+    }
+  }
+}
