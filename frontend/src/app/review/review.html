@@ -1,22 +1,21 @@
 <div class="bar">
-  <button type="button" class="arrow" [disabled]="step() === 0" (click)="go(-1)" [attr.aria-label]="'Back' + (step() ? ' to: ' + steps[step() - 1] : '')">
+  <button type="button" class="arrow" [disabled]="!before()" (click)="go(-1)" [attr.aria-label]="before() ? 'Previous plan: ' + before() : 'No previous plan'">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6" /></svg>
   </button>
   <div class="where">
-    <h3 #title tabindex="-1">{{ steps[step()] }}</h3>
-    <span class="hint">Step {{ step() + 1 }} of {{ steps.length }}</span>
+    <h3 #title tabindex="-1">{{ store.selected() }}</h3>
+    <span class="hint">Plan {{ place() + 1 }} of {{ store.sheets().length }}{{ isNew() ? ', not in the total yet' : '' }}</span>
   </div>
-  @if (step() === 0) {
-    <mat-checkbox [checked]="store.tab().confirmed" (change)="store.updateTab({ confirmed: $event.checked })">Readings are correct</mat-checkbox>
+  @if (store.pending().length) {
+    <button matButton="filled" type="button" class="confirm" (click)="confirm()">{{ label() }}</button>
   }
-  <button type="button" class="arrow" [disabled]="!canGoOn()" (click)="go(1)" [attr.aria-label]="'Next' + (step() < steps.length - 1 ? ': ' + steps[step() + 1] : '')">
+  <button type="button" class="arrow" [disabled]="!after()" (click)="go(1)" [attr.aria-label]="after() ? 'Next plan: ' + after() : 'No next plan'">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
   </button>
 </div>
 
 <div class="frame" #frame>
-  <div class="track" [style.transform]="'translateX(' + -50 * step() + '%)'">
-    <div class="slide" [class.away]="step() !== 0 && !moving()" [inert]="step() !== 0"><app-readings /></div>
-    <div class="slide" [class.away]="step() !== 1 && !moving()" [inert]="step() !== 1"><app-rates /></div>
-  </div>
+  @for (name of [store.selected()]; track name) {
+    <div class="slide"><app-readings /></div>
+  }
 </div>

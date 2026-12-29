@@ -4,9 +4,9 @@
     <label>
       Bill for
       <select class="field" (change)="chooseFile($event)">
-        <option value="-1" [selected]="!file()">All calculated drawings, combined</option>
+        <option value="-1" [selected]="!file()">Total of all drawings</option>
         @for (f of store.billFiles(); track f.file) {
-          <option [value]="$index" [selected]="f === file()" [disabled]="!f.calculated.length">{{ f.file }}{{ f.calculated.length ? '' : ' (not calculated yet)' }}</option>
+          <option [value]="$index" [selected]="f === file()" [disabled]="!f.calculated.length">{{ f.file }}{{ f.calculated.length ? '' : ' (not in the total yet)' }}</option>
         }
       </select>
     </label>
@@ -22,6 +22,15 @@
     <p id="page-problem" class="problem" role="status">{{ pageProblem() }}</p>
   </div>
 </div>
+@if (store.pending().length; as n) {
+  <div class="update">
+    <p>
+      <strong>{{ n === 1 ? store.pending()[0] + ' is' : n + ' new drawings are' }} not in the total yet.</strong>
+      @if (store.pendingUnsure(); as unsure) { <span class="mark">{{ n === 1 ? 'Some values are' : unsure + (unsure === 1 ? ' has' : ' have') + ' values' }} marked unsure</span> }
+    </p>
+    <button matButton="filled" type="button" (click)="store.checkPending()">Update total BOQ</button>
+  </div>
+}
 @if (store.costError()) {
   <p class="alert" role="alert">{{ store.costError() }}</p>
 }
@@ -58,16 +67,17 @@
             </div>
           </mat-tab>
           <mat-tab label="By material">
+            <p class="hint tip">Type over a rate to change it. All drawings use the same rates, so every bill follows.</p>
             <div class="scroll">
               <table class="data">
-                <thead><tr><th>Item</th><th class="num">Quantity</th><th>Unit</th><th class="num rate">Rate</th><th class="num">Amount</th></tr></thead>
+                <thead><tr><th>Item</th><th class="num">Quantity</th><th>Unit</th><th class="num rate">Rate (₹)</th><th class="num">Amount</th></tr></thead>
                 <tbody>
                   @for (i of boq.items; track i.item) {
                     <tr>
                       <td>{{ i.item }}</td>
                       <td class="num">{{ i.qty | number: '1.0-3' }}</td>
                       <td>{{ unit(i.unit) }}</td>
-                      <td class="num rate">{{ i.rate | rupees }}</td>
+                      <td class="rate"><input class="field" type="number" min="0" step="any" [attr.aria-label]="'Rate for ' + i.item + ' in rupees, for all drawings'" [value]="store.rates()[rateKey(i.item)]" (input)="setRate(i.item, $event)" /></td>
                       <td class="num">{{ i.amount | rupees }}</td>
                     </tr>
                   }
@@ -79,6 +89,10 @@
       } @else {
         <p class="hint">Nothing to price yet. Switch on some work, or add a wall, door, window or slab above.</p>
       }
+      <details>
+        <summary>All rates and assumed sizes</summary>
+        <app-rates />
+      </details>
       <details>
         <summary>Building norms used</summary>
         <table class="data">

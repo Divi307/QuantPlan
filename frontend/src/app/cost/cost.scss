@@ -25,11 +25,18 @@ h3 { overflow-wrap: anywhere; }
 .unroll { animation: unroll 600ms cubic-bezier(0.65, 0, 0.35, 1); }
 @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 
-.bill { display: grid; gap: 1rem; align-content: start; padding: 1.75rem; min-width: 0; }
+.bill { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; padding: 1.75rem; min-width: 0; }
 details summary { cursor: pointer; color: var(--teal); font-weight: 500; }
 details[open] summary { margin-bottom: 0.5rem; }
 .data td { padding-block: 0.55rem; }
 .scroll { margin-top: 1rem; }
+.tip { margin-top: 1rem; }
+.rate .field { width: 7rem; margin-left: auto; display: block; }
+.update {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem;
+  padding: 0.875rem 1.125rem; border-left: 5px solid var(--ochre); background: var(--paper);
+  p { min-width: 0; overflow-wrap: anywhere; }
+}
 .each { max-width: 34rem; td { overflow-wrap: anywhere; } }
 .group th, .group td { padding-top: 1rem; border-bottom: 1px solid var(--ink); color: var(--ink); font-weight: 600; }
 .group .hint { font-weight: 400; white-space: normal; }
@@ -58,4 +65,4 @@ details[open] summary { margin-bottom: 0.5rem; }
   .block { border-left: 0; }
   .bill { padding: 1.25rem; }
 }
-@media (max-width: 600px) { .rate { display: none; } } /* the rates are listed just above */
+@media (max-width: 600px) { .rate .field { width: 4.25rem; min-width: 0; } .data td, .data th { padding-right: 0.5rem; } }

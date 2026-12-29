@@ -9,10 +9,13 @@ that into a Bill of Quantities with the cost of the materials in rupees.
    something seems wrong. For a PDF with several pages, choose all pages or only some, such as `1-3, 5`. You can add or
    remove drawings at any time, also while they are being read. Once every drawing is read, choosing files again asks
    whether to add them to this calculation or start a new one.
-2. **Check.** Compare the drawing with what was read, correct it, and confirm it. Below it, **What this estimate
-   includes** lists the kinds of work, with Gemma's reason for each. Switch any of them on or off.
-3. **Rates and cost.** Enter your local prices and press **Calculate cost**. See one combined Bill of Quantities, or
-   pick a file, and for a PDF a page, under **Bill for**. Later corrections update the cost at once.
+2. **Check.** Compare each plan with what was read, and correct, add or delete anything. The left and right arrows go
+   from plan to plan. **What this estimate includes** lists the kinds of work, with Gemma's reason for each. Switch any
+   of them on or off. One button confirms all plans.
+3. **Rates and cost.** Enter your local prices once, for all drawings, and press **Calculate total BOQ**. See the total,
+   or pick a file, and for a PDF a page, under **Bill for**. Type over a rate under **By material** in any bill, and
+   every bill follows. Drawings that are read later wait outside the total: **Update total BOQ** shows them first, and
+   **Accept and update total** adds them. Messages under the header say what was read and what changed.
 
 When Gemma's servers are busy, a drawing goes back to the queue until it is read. When Gemma works on one drawing for
 more than 5 minutes, it is stopped and marked as "Could not be read".
@@ -165,12 +168,16 @@ starting prices are placeholders. Check the norms against the IS codes before re
 
 ## Deploy on Azure Container Apps
 
-1. Push the image to a registry, such as Azure Container Registry.
-2. Create a container app from it, with external ingress on port 8000.
-3. Set both the minimum and maximum replicas to 1. Reading jobs are kept in memory, so a second replica would not
-   know about them.
-4. Add `GEMINI_API_KEY` as a secret and use it for the environment variable of the same name.
-5. Open the app on a phone and test **Take a photo**.
+With Docker running and the Azure CLI signed in (`az login`), run this in the main folder:
+
+```
+powershell -ExecutionPolicy Bypass -File deploy\azure.ps1
+```
+
+Add `-DryRun` to only see the steps. Run it again to publish a new version at the same address.
+[deploy/README.md](deploy/README.md) explains the preparation, updates, logs, costs and how to delete everything. The
+app always runs as exactly one replica, because reading jobs are kept in memory. Afterwards, open it on a phone and test
+**Take a photo**.
 
 There is no login: anyone with the address can use the app and your API quota. Every restart empties the cache, so
 read the demo drawings once before a demo.

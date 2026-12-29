@@ -2,10 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { MatButtonModule } from '@angular/material/button';
 import { MatTabsModule } from '@angular/material/tabs';
 import { LabelDef, LabelType, SizeField } from '../models';
-import { RowKind, Store } from '../store';
+import { LOW_CONFIDENCE, RowKind, Store } from '../store';
 import { Work } from '../work/work';
 
-const LOW_CONFIDENCE = 0.7;
 const SIZES: Record<LabelType, SizeField[]> = {
   wall: ['thickness_mm', 'height_mm'],
   door: ['width_mm', 'height_mm'],
