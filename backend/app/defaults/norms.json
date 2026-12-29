@@ -6,5 +6,11 @@
   "dry_volume_factor_mortar": 1.33,
   "dry_volume_factor_concrete": 1.54,
   "cement_bag_m3": 0.0347,
-  "steel_kg_per_m3_slab": 80
+  "steel_kg_per_m3_slab": 80,
+  "lean_concrete_mix_ratio": [1, 4, 8],
+  "steel_kg_per_m3_plinth_beam": 100,
+  "steel_kg_per_m3_lintel": 80,
+  "steel_kg_per_m3_roof_beam": 120,
+  "steel_kg_per_m3_column": 150,
+  "steel_kg_per_m3_column_footing": 80
 }

@@ -29,6 +29,10 @@ h3 { overflow-wrap: anywhere; }
 details summary { cursor: pointer; color: var(--teal); font-weight: 500; }
 details[open] summary { margin-bottom: 0.5rem; }
 .data td { padding-block: 0.55rem; }
+.scroll { margin-top: 1rem; }
+.each { max-width: 34rem; td { overflow-wrap: anywhere; } }
+.group th, .group td { padding-top: 1rem; border-bottom: 1px solid var(--ink); color: var(--ink); font-weight: 600; }
+.group .hint { font-weight: 400; white-space: normal; }
 .data .num:last-child, .data th:last-child { padding-right: 0; }
 
 /* The title block sits in the bottom right corner, as on a drawing */
@@ -45,7 +49,8 @@ details[open] summary { margin-bottom: 0.5rem; }
 
   .total { display: grid; gap: 0; padding: 1.25rem; border-bottom: 0; }
   .total dt { font-size: 1.125rem; }
-  .total dd { color: var(--brick); font-size: clamp(2.25rem, 4vw, 3rem); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+  .total .note { margin-top: 0.5rem; color: var(--ink-soft); font: inherit; letter-spacing: 0; white-space: normal; }
+  .total dd:not(.note) { color: var(--brick); font-size: clamp(2.25rem, 4vw, 3rem); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
 }
 
 @media (max-width: 900px) {

@@ -11,6 +11,8 @@ SECTIONS = [
     ("walls", 52, "Reading walls"),
     ("openings", 74, "Counting doors and windows"),
     ("slabs", 84, "Reading slabs"),
+    ("columns", 87, "Looking for columns"),
+    ("rooms", 88, "Reading rooms"),
     ("warnings", 90, "Writing notes"),
 ]
 SECTION_KEY = re.compile(r'"(' + "|".join(name for name, _, _ in SECTIONS) + r')"\s*:')
@@ -43,9 +45,15 @@ class Tracker:
     def __init__(self, sheet: SheetProgress):
         self.sheet = sheet
         self.looking_again = False
+        self.planning = False
 
     def __call__(self, step: str, text: str = "") -> None:
-        if step == "sending":
+        if step == "planning":
+            self.planning = True
+            self._show("Choosing the work", 97)
+        elif self.planning:  # its reply is not a reading
+            pass
+        elif step == "sending":
             self._show("Looking again" if self.looking_again else "Sending the drawing to Gemma", 5)
         elif step == "thinking":
             sentence = _last_sentence(text)

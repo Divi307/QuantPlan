@@ -29,7 +29,7 @@ import { Upload } from './upload/upload';
           <app-sheets-nav />
           @for (name of [store.selected()]; track name) { <app-review /> }
         </section>
-        @if (store.payload()) {
+        @if (store.payloads().length) {
           <app-cost id="cost" />
         }
       }

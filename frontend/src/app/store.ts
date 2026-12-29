@@ -1,16 +1,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Service, computed, inject, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
-import { catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';
+import { catchError, debounceTime, firstValueFrom, forkJoin, map, Observable, of, switchMap, tap } from 'rxjs';
 import { Api, messageOf } from './api';
+import { addBills } from './bills';
 import {
-  Boq, LabelDef, LabelType, Labels, Norms, OpeningItem, Project, QuantitiesRequest, Rates, ReadJob, Sheet,
-  SheetProgress, SizeField, SlabItem, WallItem,
+  Assumptions, Boq, ColumnItem, LabelDef, LabelType, Labels, ModuleChoice, ModuleName, Norms, OpeningItem, Project,
+  QuantitiesRequest, Rates, ReadJob, RoomItem, Sheet, SheetProgress, SizeField, SlabItem, WallItem,
 } from './models';
 import { PageChoice, parsePages } from './pages';
 
 export type Row<T> = T & { id: number };
-export type RowKind = 'walls' | 'openings' | 'slabs';
+export type RowKind = 'walls' | 'openings' | 'slabs' | 'columns' | 'rooms';
 type LabelChange = Partial<Pick<LabelDef, 'type' | 'wall_kind' | SizeField>>;
 
 /** How far the user is with one drawing. */
@@ -38,6 +39,14 @@ export interface Chosen {
 /** What the bill is for: every calculated drawing, or one file, or one page of it. */
 export type BillChoice = 'all' | { file: string; page: number | null };
 
+/** The price of one drawing. */
+export interface Bill {
+  name: string;
+  boq: Boq;
+}
+/** A module of a drawing, as Gemma, a rule or the user wants it. */
+export type Module = Omit<ModuleChoice, 'chosen_by'> & { chosen_by: ModuleChoice['chosen_by'] | 'user' };
+
 /** A file in the bill's list. */
 export interface BillFile {
   file: string;
@@ -52,8 +61,13 @@ const NEW_TAB: Tab = { confirmed: false, step: 0, priced: false };
 const POLL_MS = 1000;
 const MAX_FAILED_POLLS = 5;
 const REPRICE_DELAY_MS = 250;
-const TAG_TYPES: Record<RowKind, LabelType[]> = { walls: ['wall'], openings: ['door', 'window'], slabs: ['slab'] };
+const TAG_TYPES: Record<RowKind, LabelType[]> = { walls: ['wall'], openings: ['door', 'window'], slabs: ['slab'], columns: ['column'], rooms: [] };
+/** The work that belongs to a row the user adds. */
+const WORK_OF: Partial<Record<RowKind, ModuleName[]>> = {
+  walls: ['brickwork'], openings: ['doors_windows', 'lintel'], slabs: ['slab'], columns: ['column'],
+};
 
+const withoutId = <T extends object>({ id, ...item }: Row<T>): T => item as unknown as T;
 const isGone = (error: unknown) => error instanceof HttpErrorResponse && error.status === 404;
 
 /** The pages to send for a file: none means all. */
@@ -99,30 +113,62 @@ export class Store {
   readonly walls = signal<Row<WallItem>[]>([]);
   readonly openings = signal<Row<OpeningItem>[]>([]);
   readonly slabs = signal<Row<SlabItem>[]>([]);
-  /** The user's changes to tags. Kept apart, because every new drawing can complete the tags of the others. */
-  private readonly labelEdits = signal<Record<string, LabelChange>>({});
-  readonly labels = computed<Labels>(() => {
-    const edits = this.labelEdits();
-    return Object.fromEntries(
-      Object.entries(this.project()?.labels ?? {}).map(([tag, label]) => {
-        const edit = edits[tag] ?? {};
-        return [tag, { ...label, ...edit, assumed: label.assumed.filter((field) => !(field in edit)) }];
+  readonly columns = signal<Row<ColumnItem>[]>([]);
+  readonly rooms = signal<Row<RoomItem>[]>([]);
+  /** The user's changes to tags, by file. Kept apart, because every new page can complete the tags of its file. */
+  private readonly labelEdits = signal<Record<string, Record<string, LabelChange>>>({});
+  /** Tags the user needed and the drawing did not have, by file. */
+  private readonly addedLabels = signal<Record<string, Labels>>({});
+  /** The modules the user has switched, by drawing. */
+  private readonly workEdits = signal<Record<string, Partial<Record<ModuleName, boolean>>>>({});
+  /** The electrical points the user has typed, by drawing. */
+  private readonly pointEdits = signal<Record<string, number | null>>({});
+  private readonly fileLabels = computed<Record<string, Labels>>(() =>
+    Object.fromEntries(
+      Object.entries(this.project()?.file_labels ?? {}).map(([file, tags]) => {
+        const edits = this.labelEdits()[file] ?? {};
+        return [file, Object.fromEntries(
+          Object.entries({ ...this.addedLabels()[file], ...tags }).map(([tag, label]) => {
+            const edit = edits[tag] ?? {};
+            return [tag, { ...label, ...edit, assumed: label.assumed.filter((field) => !(field in edit)) }];
+          }),
+        )];
       }),
-    );
-  });
+    ),
+  );
 
   // The tabs: one for every drawing that was read
   readonly sheets = computed(() => this.project()?.sheets ?? []);
   /** The name of the drawing on show. */
   readonly selected = signal('');
+  readonly sheet = computed(() => this.sheets().find((s) => s.name === this.selected()));
+  /** The tags of the file on show. */
+  readonly labels = computed<Labels>(() => this.fileLabels()[this.sheet()?.file ?? ''] ?? {});
+  /** The modules of the drawing on show. */
+  readonly work = computed(() => this.workOf(this.sheet()));
+  readonly electricalPoints = computed(() => this.pointsOf(this.sheet()));
+  /** The drawings with something to price. Schedules and elevations have nothing. */
+  readonly withRows = computed(
+    () => new Set([...this.walls(), ...this.openings(), ...this.slabs(), ...this.columns()].map((r) => r.sheet)),
+    { equal: (a, b) => a.size === b.size && [...a].every((name) => b.has(name)) },
+  );
   private readonly tabs = signal<Record<string, Tab>>({});
   readonly tab = computed(() => this.tabs()[this.selected()] ?? NEW_TAB);
   /** The drawings that were calculated. */
-  readonly pricedSheets = computed(() => this.sheets().map((s) => s.name).filter((name) => this.tabs()[name]?.priced));
+  readonly pricedSheets = computed(() => this.sheets().map((s) => s.name).filter((name) => this.isPriced(name)));
+  /** How many drawings a complete estimate has: also those that are waiting, or could not be read. */
+  readonly billable = computed(() => {
+    const unread = this.job()?.sheets.filter((s) => s.state !== 'done').length ?? 0;
+    return unread + this.sheets().filter((s) => this.withRows().has(s.name)).length;
+  });
 
   // Cost
   readonly rates = signal<Rates>({});
   readonly norms = signal<Norms>({});
+  /** The sizes that are not on the drawings. An empty one counts as its default. */
+  readonly assumptions = signal<Assumptions>({});
+  readonly defaultAssumptions = signal<Assumptions>({});
+  private columnSizes: Partial<Record<SizeField, number>> = {};
   readonly defaultsError = signal('');
   private readonly billChoice = signal<BillChoice>('all');
   /** The user asked for the combined bill, so it stays when another tab is opened. */
@@ -133,7 +179,7 @@ export class Store {
     for (const sheet of this.sheets()) {
       const entry = files.get(sheet.file) ?? { file: sheet.file, pages: sheet.pages, sheets: [], calculated: [] };
       entry.sheets.push(sheet);
-      if (this.tabs()[sheet.name]?.priced) entry.calculated.push(sheet);
+      if (this.isPriced(sheet.name)) entry.calculated.push(sheet);
       files.set(sheet.file, entry);
     }
     return [...files.values()];
@@ -161,57 +207,103 @@ export class Store {
     if (pages === null || pages === 1) return bill.file;
     return bill.page === null ? `${bill.file} (${n} ${n === 1 ? 'page' : 'pages'})` : `${bill.file}, page ${bill.page}`;
   });
-  readonly boq = signal<Boq | null>(null);
+  /** The bill of every drawing in the bill on show. */
+  readonly bills = signal<Bill[]>([]);
+  readonly boq = computed(() => (this.bills().length ? addBills(this.bills().map((b) => b.boq)) : null));
   /** What `boq` is for. Set together with it, so that a bill never has the wrong name. */
   readonly boqName = signal('');
   readonly costError = signal('');
   /** Calculate was pressed and its bill is not on screen yet. */
   readonly billRequested = signal(false);
 
-  /** What to price; null until the user has pressed Calculate. */
-  readonly payload = computed<QuantitiesRequest | null>(() => {
-    const project = this.project();
-    const names = this.billSheets();
-    if (!project || !names.length) return null;
-    const priced = <T extends { sheet: string | null }>(rows: T[]) => rows.filter((r) => names.includes(r.sheet ?? ''));
-    return {
-      extraction: {
-        ...project.extraction,
-        walls: this.clean(priced(this.walls())).map((w) => ({ ...w, length_mm: w.length_mm ?? 0 })),
-        openings: this.clean(priced(this.openings())).map((o) => ({ ...o, count: Math.round(o.count ?? 0) })),
-        slabs: this.clean(priced(this.slabs())),
-      },
-      labels: this.labels(),
-      rates: Object.fromEntries(Object.entries(this.rates()).map(([key, rate]) => [key, rate ?? 0])),
-    };
+  /** What to price: one request for every drawing in the bill. Empty until the user has pressed Calculate. */
+  readonly payloads = computed<{ name: string; request: QuantitiesRequest }[]>(() => {
+    const defaults = this.defaultAssumptions();
+    const rates = Object.fromEntries(Object.entries(this.rates()).map(([key, rate]) => [key, rate ?? 0]));
+    const assumptions = Object.fromEntries(Object.entries(this.assumptions()).map(([key, v]) => [key, v ?? defaults[key]]));
+    return this.billSheets().map((name) => {
+      const sheet = this.sheets().find((s) => s.name === name)!;
+      const own = <T extends { sheet: string | null }>(rows: Row<T>[]) => rows.filter((r) => r.sheet === name).map(withoutId);
+      const tagged = <T extends { sheet: string | null; label: string }>(rows: Row<T>[]) => own(rows.filter((r) => r.label));
+      const request: QuantitiesRequest = {
+        extraction: {
+          floor_level: sheet.floor_level,
+          electrical_points: this.pointsOf(sheet),
+          scale_note: '',
+          warnings: [],
+          walls: tagged(this.walls()).map((w) => ({ ...w, length_mm: w.length_mm ?? 0 })),
+          openings: tagged(this.openings()).map((o) => ({ ...o, count: Math.round(o.count ?? 0) })),
+          slabs: tagged(this.slabs()),
+          columns: tagged(this.columns()).map((c) => ({ ...c, count: Math.round(c.count ?? 0) })),
+          rooms: own(this.rooms()),
+        },
+        labels: this.fileLabels()[sheet.file] ?? {},
+        rates,
+        modules: this.workOf(sheet).filter((m) => m.use).map((m) => m.name),
+        assumptions,
+      };
+      return { name, request };
+    });
   });
+  /** The last answer for every drawing, so that an edit prices only the drawings it changes. */
+  private readonly priced = new Map<string, { asked: string; boq: Boq }>();
 
   constructor() {
     this.loadDefaults();
-    toObservable(this.payload)
+    toObservable(this.payloads)
       .pipe(
         debounceTime(REPRICE_DELAY_MS),
-        switchMap((payload) => {
-          if (!payload) return of({ boq: null, name: '', error: '' });
+        switchMap((payloads) => {
+          if (!payloads.length) return of({ bills: [], name: '', error: '' });
           const name = this.billName();
-          return this.api.quantities(payload).pipe(
-            map((boq) => ({ boq, name, error: '' })),
-            catchError((e) => of({ boq: null, name, error: messageOf(e) })),
+          return forkJoin(payloads.map((p) => this.price(p.name, p.request))).pipe(
+            map((bills) => ({ bills, name, error: '' })),
+            catchError((e) => of({ bills: [], name, error: messageOf(e) })),
           );
         }),
       )
-      .subscribe(({ boq, name, error }) => {
+      .subscribe(({ bills, name, error }) => {
         this.boqName.set(name);
-        this.boq.set(boq);
+        this.bills.set(bills);
         this.costError.set(error);
       });
   }
 
+  private price(name: string, request: QuantitiesRequest): Observable<Bill> {
+    const asked = JSON.stringify(request);
+    const known = this.priced.get(name);
+    if (known?.asked === asked) return of({ name, boq: known.boq });
+    return this.api.quantities(request).pipe(
+      tap((boq) => this.priced.set(name, { asked, boq })),
+      map((boq) => ({ name, boq })),
+    );
+  }
+
+  private isPriced(name: string): boolean {
+    return !!this.tabs()[name]?.priced && this.withRows().has(name);
+  }
+
+  private pointsOf(sheet: Sheet | undefined): number | null {
+    if (!sheet) return null;
+    return sheet.name in this.pointEdits() ? this.pointEdits()[sheet.name] : sheet.electrical_points;
+  }
+
+  private workOf(sheet: Sheet | undefined): Module[] {
+    const edits = this.workEdits()[sheet?.name ?? ''] ?? {};
+    return (sheet?.work ?? []).map((m) => {
+      const use = edits[m.name] ?? m.use;
+      return use === m.use ? m : { ...m, use, chosen_by: 'user' };
+    });
+  }
+
   loadDefaults(): void {
     this.api.defaults().subscribe({
-      next: ({ rates, norms }) => {
+      next: ({ rates, norms, assumptions, standard_sizes }) => {
         this.rates.set(rates);
         this.norms.set(norms);
+        this.assumptions.set(assumptions);
+        this.defaultAssumptions.set(assumptions);
+        this.columnSizes = standard_sizes.column;
         this.defaultsError.set('');
       },
       error: (e) => this.defaultsError.set(messageOf(e)),
@@ -238,12 +330,11 @@ export class Store {
     this.files.update((all) => all.map((f) => (f.file === file ? { ...f, ...change } : f)));
   }
 
-  /** Forget all drawings, corrections and bills. The rates stay. */
+  /** Forget all drawings, corrections and bills. The rates and assumed sizes stay. */
   startNew(): void {
     this.jobId = '';
     this.job.set(null);
     this.show(null);
-    this.labelEdits.set({});
     this.billChoice.set('all');
     this.wantsAll = false;
     this.readError.set('');
@@ -330,7 +421,7 @@ export class Store {
     const ids = (list: Sheet[]) => list.map((s) => s.id).join();
     if (ids(sheets) === ids(old)) {
       // Tags can still change: a removed drawing takes its own along
-      if (project && JSON.stringify(project.labels) !== JSON.stringify(this.project()?.labels)) {
+      if (project && JSON.stringify(project.file_labels) !== JSON.stringify(this.project()?.file_labels)) {
         this.project.set({ ...project, sheets });
       }
       return;
@@ -347,7 +438,16 @@ export class Store {
     this.walls.update((rows) => update(rows, extraction?.walls ?? []));
     this.openings.update((rows) => update(rows, extraction?.openings ?? []));
     this.slabs.update((rows) => update(rows, extraction?.slabs ?? []));
-    this.tabs.update((tabs) => Object.fromEntries(Object.entries(tabs).filter(([name]) => names.has(name))));
+    this.columns.update((rows) => update(rows, extraction?.columns ?? []));
+    this.rooms.update((rows) => update(rows, extraction?.rooms ?? []));
+    // A later drawing or file may have the name of a removed one, and must not get its edits
+    const keep = <T>(all: Record<string, T>, known: Set<string>) => Object.fromEntries(Object.entries(all).filter(([key]) => known.has(key)));
+    const files = new Set(sheets.filter((s) => names.has(s.name)).map((s) => s.file));
+    this.tabs.update((tabs) => keep(tabs, names));
+    this.workEdits.update((edits) => keep(edits, names));
+    this.pointEdits.update((edits) => keep(edits, names));
+    this.labelEdits.update((edits) => keep(edits, files));
+    this.addedLabels.update((added) => keep(added, files));
     this.project.set(project && sheets.length ? { ...project, sheets } : null);
 
     if (!sheets.some((s) => s.name === this.selected())) {
@@ -388,32 +488,77 @@ export class Store {
     this.rates.update((rates) => ({ ...rates, [key]: rate }));
   }
 
-  /** Change a tag. A size the user has typed is no longer an assumed one. */
+  setAssumption(key: string, value: number | string | null): void {
+    this.assumptions.update((all) => ({ ...all, [key]: value }));
+  }
+
+  /** Switch a module of the drawing on show. */
+  setModule(name: ModuleName, use: boolean): void {
+    this.workEdits.update((edits) => ({ ...edits, [this.selected()]: { ...edits[this.selected()], [name]: use } }));
+  }
+
+  setElectricalPoints(points: number | null): void {
+    this.pointEdits.update((edits) => ({ ...edits, [this.selected()]: points === null ? null : Math.round(points) }));
+  }
+
+  /** Change a tag of the file on show. A size the user has typed is no longer an assumed one. */
   updateLabel(tag: string, change: LabelChange): void {
-    this.labelEdits.update((edits) => ({ ...edits, [tag]: { ...edits[tag], ...change } }));
+    const file = this.sheet()?.file ?? '';
+    this.labelEdits.update((edits) => ({ ...edits, [file]: { ...edits[file], [tag]: { ...edits[file]?.[tag], ...change } } }));
   }
 
   updateRow(kind: 'walls', id: number, change: Partial<WallItem>): void;
   updateRow(kind: 'openings', id: number, change: Partial<OpeningItem>): void;
   updateRow(kind: 'slabs', id: number, change: Partial<SlabItem>): void;
+  updateRow(kind: 'columns', id: number, change: Partial<ColumnItem>): void;
+  updateRow(kind: 'rooms', id: number, change: Partial<RoomItem>): void;
   updateRow(kind: RowKind, id: number, change: object): void {
     const edit = <T extends { id: number }>(rows: T[]) => rows.map((r) => (r.id === id ? { ...r, ...change } : r));
     if (kind === 'walls') this.walls.update(edit);
     else if (kind === 'openings') this.openings.update(edit);
-    else this.slabs.update(edit);
+    else if (kind === 'slabs') this.slabs.update(edit);
+    else if (kind === 'columns') this.columns.update(edit);
+    else this.rooms.update(edit);
   }
 
   addRow(kind: RowKind): void {
+    if (kind === 'columns' && !this.tagsFor('columns').length) this.addColumnTag();
+    this.includeWorkOf(kind);
     const common = { label: this.tagsFor(kind)[0] ?? '', confidence: 1, sheet: this.selected() };
     if (kind === 'walls') {
       const wall = this.row({ ...common, length_mm: null, source_text: '(added by hand)' });
       this.walls.update((rows) => [...rows, wall]);
     } else if (kind === 'openings') {
-      const opening = this.row({ ...common, count: 1 });
+      const opening = this.row({ ...common, count: 1, wall: null });
       this.openings.update((rows) => [...rows, opening]);
+    } else if (kind === 'columns') {
+      const column = this.row({ ...common, count: 1 });
+      this.columns.update((rows) => [...rows, column]);
+    } else if (kind === 'rooms') {
+      const room = this.row({ name: '', confidence: 1, sheet: this.selected() });
+      this.rooms.update((rows) => [...rows, room]);
     } else {
       const slab = this.row({ ...common, length_mm: null, width_mm: null, area_m2: null });
       this.slabs.update((rows) => [...rows, slab]);
+    }
+  }
+
+  /** Most plans have no columns, so there is no tag for the first one that is added by hand. */
+  private addColumnTag(): void {
+    const file = this.sheet()?.file ?? '';
+    const tag = ['C1', 'COL1', 'COL2'].find((t) => !(t in this.labels())) ?? 'COLUMN';
+    const label: LabelDef = {
+      type: 'column', wall_kind: null, material: null, thickness_mm: null, height_mm: null, width_mm: null,
+      ...this.columnSizes, assumed: Object.keys(this.columnSizes),
+    };
+    this.addedLabels.update((added) => ({ ...added, [file]: { ...added[file], [tag]: label } }));
+  }
+
+  /** A rule leaves work out when nothing was read for it. That ends with the first row the user adds. */
+  private includeWorkOf(kind: RowKind): void {
+    const switched = this.workEdits()[this.selected()] ?? {};
+    for (const m of this.work()) {
+      if (!m.use && WORK_OF[kind]?.includes(m.name) && !(m.name in switched)) this.setModule(m.name, true);
     }
   }
 
@@ -421,7 +566,9 @@ export class Store {
     const without = <T extends { id: number }>(rows: T[]) => rows.filter((r) => r.id !== id);
     if (kind === 'walls') this.walls.update(without);
     else if (kind === 'openings') this.openings.update(without);
-    else this.slabs.update(without);
+    else if (kind === 'slabs') this.slabs.update(without);
+    else if (kind === 'columns') this.columns.update(without);
+    else this.rooms.update(without);
   }
 
   /** The tags that fit a table, e.g. doors and windows for openings. */
@@ -433,10 +580,5 @@ export class Store {
 
   private row<T extends object>(item: T): Row<T> {
     return { ...item, id: this.nextId++ };
-  }
-
-  /** Rows as the backend wants them: without ids, and without rows that have no tag yet. */
-  private clean<T extends { label: string }>(rows: Row<T>[]): T[] {
-    return rows.filter((r) => r.label).map(({ id, ...item }) => item as unknown as T);
   }
 }

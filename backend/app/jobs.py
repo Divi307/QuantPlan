@@ -5,11 +5,11 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
-from app import agent, gemma_client, sheets
+from app import agent, gemma_client, sheets, work
 from app.gemma_client import Control
 from app.labels import merge_sheets, resolve_labels
 from app.progress import Tracker
-from app.schemas import Found, Project, ReadJob, Sheet, SheetProgress
+from app.schemas import ExtractionResult, Found, ModuleChoice, Project, ReadJob, Sheet, SheetProgress
 from app.sheets import SheetImage
 
 PARALLEL_CALLS = 3
@@ -50,8 +50,12 @@ class _Job:
         if not self.read:
             self.project = None
             return
-        extraction = merge_sheets([(s.name, s._reading) for s in self.read])
-        self.project = Project(extraction=extraction, labels=resolve_labels(extraction), sheets=list(self.read))
+        files = [s.file for s in self.read]
+        extraction = merge_sheets([(s.name, s._reading) for s in self.read], files)
+        file_labels = {file: resolve_labels(merge_sheets([(s.name, s._reading) for s in self.read if s.file == file]))
+                       for file in dict.fromkeys(files)}
+        self.project = Project(extraction=extraction, labels=resolve_labels(extraction), file_labels=file_labels,
+                               sheets=list(self.read))
 
 
 _jobs: OrderedDict[str, _Job] = OrderedDict()
@@ -84,15 +88,33 @@ def _take_turn(job: _Job, turn: _Turn) -> None:
         _gemma_pool.submit(_take_turn, job, turn)
 
 
+def _choose_work(reading: ExtractionResult, tracker: Tracker, control: Control) -> tuple[list[ModuleChoice], str]:
+    """The work a drawing needs, and a line about it. Whatever goes wrong here, the reading stays."""
+    if not work.is_building(reading):
+        return work.verify(reading, None), "Plan: there is nothing to build on this sheet."
+    tracker("planning")
+    try:
+        plan = gemma_client.choose_work(reading, on_update=tracker, control=control)
+    except gemma_client.Removed:
+        raise
+    except Exception:
+        plan = None
+    choices = work.verify(reading, plan)
+    return choices, work.describe(choices, plan is not None)
+
+
 def _read(job: _Job, turn: _Turn) -> None:
     progress = turn.progress
     progress.state = "reading"
     if turn.preview is None:
         turn.preview = sheets.save_preview(turn.image.data)
-    reading, steps = agent.read_sheet(turn.image.data, turn.review, Tracker(progress), turn.control)
+    tracker = Tracker(progress)
+    reading, steps = agent.read_sheet(turn.image.data, turn.review, tracker, turn.control)
+    choices, line = _choose_work(reading, tracker, turn.control)
     sheet = Sheet(id=progress.id, name=progress.name, file=progress.file, page=progress.page,
                   pages=progress.pages, kind=reading.sheet_kind, summary=reading.summary,
-                  steps=steps, image=turn.preview)
+                  steps=[*steps, line], work=choices, floor_level=reading.floor_level,
+                  electrical_points=reading.electrical_points, image=turn.preview)
     sheet._reading = reading
     with job.lock:
         turn.control.check()

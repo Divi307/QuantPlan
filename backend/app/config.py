@@ -20,6 +20,7 @@ ENABLE_THINKING = os.getenv("ENABLE_THINKING", "").lower() == "true"
 
 MAX_IMAGE_SIDE_PX = 2000
 READ_LIMIT_S = 300  # for one sheet, counted while Gemma is answering
+PLAN_LIMIT_S = 60  # for choosing the work, in addition; without an answer the rules choose
 RELOOK_LIMIT_S = 60  # of it for the second look; Gemma can go round in circles there
 
 # The built Angular app; served by the backend when it exists.

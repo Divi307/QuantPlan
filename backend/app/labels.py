@@ -9,6 +9,7 @@ NEEDED_FIELDS = {
     "door": ("width_mm", "height_mm"),
     "window": ("width_mm", "height_mm"),
     "slab": ("thickness_mm",),
+    "column": ("width_mm", "thickness_mm", "height_mm"),
 }
 
 
@@ -16,13 +17,15 @@ def load_standard_sizes() -> dict:
     return json.loads((DEFAULTS_DIR / "standard_sizes.json").read_text(encoding="utf-8"))
 
 
-def merge_sheets(sheets: list[tuple[str, ExtractionResult]]) -> ExtractionResult:
-    """Join all sheets. Works on copies, so cached readings never change."""
+def merge_sheets(sheets: list[tuple[str, ExtractionResult]], files: list[str] | None = None) -> ExtractionResult:
+    """Join all sheets. Works on copies, so cached readings never change.
+    `files`: the file of each sheet, if there are several. A tag may mean something else in every file."""
     merged = ExtractionResult()
     scale_notes: list[str] = []
-    for name, ex in sheets:
+    described_in: dict[str, str] = {}  # the file that described a tag first
+    for (name, ex), file in zip(sheets, files or [""] * len(sheets)):
         prefix = f"{name}: " if len(sheets) > 1 else ""
-        for field in ("walls", "openings", "slabs"):
+        for field in ("walls", "openings", "slabs", "columns", "rooms"):
             getattr(merged, field).extend(
                 item.model_copy(update={"sheet": name}) for item in getattr(ex, field))
         merged.warnings.extend(prefix + w for w in ex.warnings)
@@ -33,8 +36,9 @@ def merge_sheets(sheets: list[tuple[str, ExtractionResult]]) -> ExtractionResult
             first = merged.labels.get(tag)
             if first is None:
                 merged.labels[tag] = label.model_copy()
+                described_in[tag] = file
                 continue
-            if first.type != label.type:
+            if first.type != label.type and described_in[tag] == file:
                 merged.warnings.append(
                     f"{name}: {tag} is a {label.type} here but a {first.type} on an earlier sheet; "
                     f"{first.type} is used")
@@ -53,6 +57,8 @@ def _guess_types(ex: ExtractionResult) -> dict[str, str]:
         guessed.setdefault(wall.label, "wall")
     for slab in ex.slabs:
         guessed.setdefault(slab.label, "slab")
+    for column in ex.columns:
+        guessed.setdefault(column.label, "column")
     for opening in ex.openings:
         guessed.setdefault(opening.label, "door" if opening.label.upper().startswith("D") else "window")
     return {tag: kind for tag, kind in guessed.items() if tag not in ex.labels}

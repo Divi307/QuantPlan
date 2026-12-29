@@ -58,3 +58,19 @@ def test_schedule_sheet_fills_sizes_for_plan_sheet():
     # the cached readings must not change
     assert plan.openings[0].sheet is None
     assert plan.labels["D1"].width_mm is None
+
+
+def test_columns_and_rooms_are_merged():
+    a = ExtractionResult(columns=[{"label": "C1", "count": 4}], rooms=[{"name": "Hall"}])
+    merged = merge_sheets([("a.png", a), ("b.png", a)])
+    assert [(c.label, c.sheet) for c in merged.columns] == [("C1", "a.png"), ("C1", "b.png")]
+    assert len(merged.rooms) == 2
+    c1 = resolve_labels(merged)["C1"]
+    assert (c1.type, c1.width_mm, c1.thickness_mm, c1.height_mm) == ("column", 230, 300, 3000)
+
+
+def test_other_files_may_use_a_tag_for_something_else():
+    a = ExtractionResult(labels={"S1": {"type": "slab"}})
+    b = ExtractionResult(labels={"S1": {"type": "window"}})
+    assert len(merge_sheets([("a p1", a), ("a p2", b)]).warnings) == 1
+    assert merge_sheets([("a.png", a), ("b.png", b)], ["a.png", "b.png"]).warnings == []

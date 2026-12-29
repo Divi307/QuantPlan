@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter, ValidationError
 
 from app import config, gemma_client, jobs, sheets
-from app.calc import NORMS, compute_boq
+from app.calc import ASSUMPTIONS, NORMS, compute_boq
 from app.labels import load_standard_sizes
 from app.schemas import Boq, JobStarted, PdfInfo, QuantitiesRequest, Rates, ReadJob
 
@@ -39,7 +39,8 @@ def health() -> dict:
 
 @app.get("/defaults")
 def defaults() -> dict:
-    return {"rates": load_default_rates(), "norms": NORMS, "standard_sizes": load_standard_sizes()}
+    return {"rates": load_default_rates(), "norms": NORMS, "standard_sizes": load_standard_sizes(),
+            "assumptions": ASSUMPTIONS}
 
 
 @app.post("/pdf")
@@ -103,7 +104,8 @@ def image(image_id: str) -> Response:
 @app.post("/quantities")
 def quantities(request: QuantitiesRequest) -> Boq:
     """Calculate only; never calls Gemma."""
-    return compute_boq(request.extraction, request.labels, request.rates)
+    return compute_boq(request.extraction, request.labels, request.rates, modules=request.modules,
+                       assumptions=request.assumptions)
 
 
 if config.STATIC_DIR.is_dir():  # last, so the API routes win

@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { Api } from './api';
-import { LabelDef, Project, ReadJob, SheetProgress } from './models';
+import { LabelDef, ModuleChoice, Project, QuantitiesRequest, ReadJob, SheetProgress } from './models';
 import { Chosen, Store } from './store';
 
 const chosen = (name: string, over: Partial<Chosen> = {}): Chosen => ({
@@ -12,6 +12,11 @@ const label = (over: Partial<LabelDef>): LabelDef => ({
   type: 'wall', wall_kind: null, material: null, thickness_mm: null, height_mm: null, width_mm: null, assumed: [], ...over,
 });
 const W1 = label({ wall_kind: 'external', thickness_mm: 230, height_mm: 3000, assumed: ['thickness_mm', 'height_mm'] });
+const WORK: ModuleChoice[] = [
+  { name: 'brickwork', use: true, reason: 'W1 was read.', chosen_by: 'gemma' },
+  { name: 'column', use: false, reason: 'No columns were read.', chosen_by: 'rule' },
+  { name: 'plaster', use: true, reason: 'It is a house.', chosen_by: 'gemma' },
+];
 /** "set.pdf p2" is page 2 of a PDF with 4 pages. */
 const sheetOf = (name: string) => {
   const [file, page] = name.split(' p');
@@ -19,11 +24,11 @@ const sheetOf = (name: string) => {
 };
 const project = (...names: string[]): Project => ({
   extraction: {
-    scale_note: '', warnings: [], openings: [], slabs: [],
+    scale_note: '', warnings: [], openings: [], slabs: [], columns: [], rooms: [],
     walls: names.map((sheet) => ({ label: 'W1', length_mm: 5000, source_text: '5000', confidence: 0.9, sheet })),
   },
-  labels: { W1 },
-  sheets: names.map((name) => ({ ...sheetOf(name), kind: 'floor_plan', summary: '', steps: [], image: '' })),
+  file_labels: Object.fromEntries(names.map((name) => [sheetOf(name).file, { W1 }])),
+  sheets: names.map((name) => ({ ...sheetOf(name), kind: 'floor_plan', summary: '', steps: [], work: WORK, floor_level: 'unknown', electrical_points: null, image: '' })),
 });
 const progress = (name: string, state: SheetProgress['state'], error = ''): SheetProgress => ({
   ...sheetOf(name), state, percent: 0, activity: '', error, found: { tags: 0, walls: 0, openings: 0, slabs: 0 },
@@ -37,12 +42,18 @@ const job = (read: string[], open: string[] = [], over: Partial<Project> = {}): 
 
 describe('Store', () => {
   const api = {
-    defaults: vi.fn(() => of({ rates: { brick_per_nos: 8 }, norms: {} })),
+    defaults: vi.fn(() => of({
+      rates: { brick_per_nos: 8 }, norms: {}, assumptions: { plaster_mm: 12, wall_finish: 'paint' },
+      standard_sizes: { column: { width_mm: 230, thickness_mm: 300, height_mm: 3000 } },
+    })),
     pdfPages: vi.fn(() => of({ pages: 4 })),
     read: vi.fn((..._: unknown[]) => of({ job_id: 'j1' })),
     job: vi.fn(() => of(job(['a.png']))),
     removeSheet: vi.fn((..._: unknown[]) => of(job([]))),
-    quantities: vi.fn(() => of({ items: [], breakdown: {}, total_cost: 1 })),
+    /** One rupee for every millimetre of wall. */
+    quantities: vi.fn((request: QuantitiesRequest) => of({
+      items: [], works: [], breakdown: {}, total_cost: request.extraction.walls.reduce((sum, w) => sum + w.length_mm!, 0) + 0.1,
+    })),
   };
   let store: Store;
 
@@ -59,6 +70,9 @@ describe('Store', () => {
     api.job.mockImplementation(() => of(job([])));
     vi.useRealTimers();
   });
+
+  const requestOf = (name: string) => store.payloads().find((p) => p.name === name)!.request;
+  const priced = () => store.payloads().map((p) => p.name);
 
   async function settle(ms = 300): Promise<void> {
     TestBed.tick();
@@ -77,7 +91,7 @@ describe('Store', () => {
     store.updateRow('walls', store.walls()[0].id, { length_mm: 7000 });
     await settle();
     expect(api.quantities).toHaveBeenCalledTimes(2);
-    expect(store.payload()!.extraction.walls).toEqual([
+    expect(requestOf('a.png').extraction.walls).toEqual([
       { label: 'W1', length_mm: 7000, source_text: '5000', confidence: 0.9, sheet: 'a.png' },
     ]);
   });
@@ -87,8 +101,8 @@ describe('Store', () => {
     store.calculate();
     store.setRate('brick_per_nos', null);
     store.updateRow('walls', store.walls()[0].id, { length_mm: null });
-    expect(store.payload()!.rates).toEqual({ brick_per_nos: 0 });
-    expect(store.payload()!.extraction.walls[0].length_mm).toBe(0);
+    expect(requestOf('a.png').rates).toEqual({ brick_per_nos: 0 });
+    expect(requestOf('a.png').extraction.walls[0].length_mm).toBe(0);
   });
 
   it('removes the standard-size mark from a size the user edits', async () => {
@@ -102,7 +116,7 @@ describe('Store', () => {
     await store.read();
     store.addRow('walls');
     store.calculate();
-    expect(store.payload()!.extraction.walls[1]).toEqual({
+    expect(requestOf('a.png').extraction.walls[1]).toEqual({
       label: 'W1', length_mm: 0, source_text: '(added by hand)', confidence: 1, sheet: 'a.png',
     });
   });
@@ -111,7 +125,7 @@ describe('Store', () => {
     await store.read();
     store.addRow('slabs'); // there is no slab tag to choose
     store.calculate();
-    expect(store.payload()!.extraction.slabs).toEqual([]);
+    expect(requestOf('a.png').extraction.slabs).toEqual([]);
   });
 
   it('opens a tab as soon as a drawing is read, and keeps the edits when the next one arrives', async () => {
@@ -124,8 +138,10 @@ describe('Store', () => {
     store.updateRow('walls', store.walls()[0].id, { length_mm: 7000 });
     store.updateLabel('W1', { height_mm: 2800 });
 
-    // the second drawing gives W1 a thickness
-    api.job.mockImplementation(() => of(job(['b.png', 'a.png'], [], { labels: { W1: { ...W1, thickness_mm: 200, assumed: ['height_mm'] } } })));
+    // another page of the same file could give W1 a thickness
+    api.job.mockImplementation(() => of(job(['b.png', 'a.png'], [], {
+      file_labels: { 'b.png': { W1: { ...W1, thickness_mm: 200, assumed: ['height_mm'] } }, 'a.png': { W1 } },
+    })));
     await settle(1100);
     expect(store.sheets().map((s) => s.name)).toEqual(['b.png', 'a.png']);
     expect(store.selected()).toBe('b.png');
@@ -147,7 +163,6 @@ describe('Store', () => {
     api.job.mockImplementation(() => of(job(['a.png', 'b.png'])));
     await store.read();
     store.calculate();
-    const priced = () => store.payload()?.extraction.walls.map((w) => w.sheet);
     expect(priced()).toEqual(['a.png']);
     store.select('b.png');
     expect(store.tab().confirmed).toBe(false);
@@ -169,7 +184,6 @@ describe('Store', () => {
       store.select(name);
       store.calculate();
     }
-    const priced = () => store.payload()?.extraction.walls.map((w) => w.sheet);
     expect(store.billFiles().map((f) => [f.file, f.pages, f.calculated.length])).toEqual([['set.pdf', 4, 2], ['a.png', null, 1]]);
     store.showBillFor({ file: 'set.pdf', page: null });
     expect(priced()).toEqual(['set.pdf p1', 'set.pdf p3']);
@@ -213,7 +227,7 @@ describe('Store', () => {
     store.calculate();
     expect(store.finished()).toBe(true);
     store.startNew();
-    expect([store.project(), store.job(), store.walls(), store.payload()]).toEqual([null, null, [], null]);
+    expect([store.project(), store.job(), store.walls(), store.payloads()]).toEqual([null, null, [], []]);
     expect(store.rates()).toEqual({ brick_per_nos: 12 });
     store.files.set([chosen('a.png')]);
     await store.read();
@@ -281,5 +295,83 @@ describe('Store', () => {
     expect(store.readError()).toBe('Gone.');
     expect(store.reading()).toBe(false);
     expect(store.sheets().length).toBe(1);
+  });
+
+  it('has a combined bill that is exactly the sum of the drawings', async () => {
+    api.job.mockImplementation(() => of(job(['a.png', 'b.png', 'c.png'], ['d.png'])));
+    await store.read();
+    for (const name of ['a.png', 'b.png', 'c.png']) {
+      store.select(name);
+      store.calculate();
+    }
+    store.updateRow('walls', store.walls()[1].id, { length_mm: 7000 });
+    store.showBillFor('all');
+    await settle();
+    expect(store.bills().map((b) => [b.name, b.boq.total_cost])).toEqual([['a.png', 5000.1], ['b.png', 7000.1], ['c.png', 5000.1]]);
+    expect(store.boq()!.total_cost).toBe(17000.3);
+    expect([store.pricedSheets().length, store.billable()]).toEqual([3, 4]);
+
+    api.quantities.mockClear();
+    store.updateRow('walls', store.walls()[0].id, { length_mm: 6000 });
+    await settle();
+    expect(api.quantities).toHaveBeenCalledTimes(1); // only the changed drawing is priced again
+    expect(store.boq()!.total_cost).toBe(18000.3);
+  });
+
+  it('leaves out a module the user switches off, also after another drawing arrives', async () => {
+    api.job.mockImplementation(() => of(job(['a.png'], ['b.png'])));
+    await store.read();
+    store.calculate();
+    expect(requestOf('a.png').modules).toEqual(['brickwork', 'plaster']);
+    store.setModule('plaster', false);
+    expect(requestOf('a.png').modules).toEqual(['brickwork']);
+    expect(store.work()[2]).toMatchObject({ use: false, chosen_by: 'user' });
+
+    api.job.mockImplementation(() => of(job(['a.png', 'b.png'])));
+    await settle(1100);
+    expect(requestOf('a.png').modules).toEqual(['brickwork']);
+    store.select('b.png');
+    store.calculate();
+    expect(requestOf('b.png').modules).toEqual(['brickwork', 'plaster']);
+    store.select('a.png');
+    store.setModule('plaster', true);
+    expect(store.work()[2].chosen_by).toBe('gemma');
+  });
+
+  it('gives the first column a tag, and includes the work', async () => {
+    await store.read();
+    store.calculate();
+    store.addRow('columns');
+    expect(requestOf('a.png').extraction.columns).toMatchObject([{ label: 'C1', count: 1 }]);
+    expect(requestOf('a.png').labels['C1']).toMatchObject({ type: 'column', width_mm: 230, assumed: ['width_mm', 'thickness_mm', 'height_mm'] });
+    expect(requestOf('a.png').modules).toContain('column');
+  });
+
+  it('keeps the tags of two files apart', async () => {
+    api.job.mockImplementation(() => of(job(['a.png', 'b.png'])));
+    await store.read();
+    store.updateLabel('W1', { thickness_mm: 115 });
+    store.calculate();
+    store.select('b.png');
+    store.calculate();
+    expect(store.labels()['W1'].thickness_mm).toBe(230);
+    expect([requestOf('b.png').labels['W1'].thickness_mm]).toEqual([230]);
+    store.showBillFor('all');
+    expect(requestOf('a.png').labels['W1'].thickness_mm).toBe(115);
+  });
+
+  it('uses the default for an assumed size that is empty', async () => {
+    await store.read();
+    store.calculate();
+    store.setAssumption('plaster_mm', null);
+    store.setAssumption('wall_finish', 'whitewash');
+    expect(requestOf('a.png').assumptions).toEqual({ plaster_mm: 12, wall_finish: 'whitewash' });
+  });
+
+  it('has no bill for a schedule', async () => {
+    await store.read();
+    store.calculate();
+    store.removeRow('walls', store.walls()[0].id);
+    expect([store.payloads(), store.pricedSheets(), store.billable()]).toEqual([[], [], 0]);
   });
 });

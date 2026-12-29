@@ -113,3 +113,18 @@ def test_checker_finds_wall_counted_as_opening():
     data = GOOD.model_dump() | {"openings": [{"label": "W1", "count": 5}]}
     problems = agent.check_sheet(ExtractionResult.model_validate(data))
     assert any("W1 is a wall" in p and "openings" in p for p in problems)
+
+
+def test_checker_finds_opening_in_something_that_is_no_wall():
+    data = GOOD.model_dump()
+    data["labels"]["D1"] = {"type": "door"}
+    data["openings"] = [{"label": "D1", "count": 1, "wall": "W1"}, {"label": "D1", "count": 1, "wall": None}]
+    assert agent.check_sheet(ExtractionResult.model_validate(data)) == []
+    data["openings"][0]["wall"] = "S1"
+    problems = agent.check_sheet(ExtractionResult.model_validate(data))
+    assert len(problems) == 1 and "D1" in problems[0] and "S1" in problems[0]
+
+
+def test_odd_words_do_not_cost_the_reading():
+    odd = ExtractionResult.model_validate({"floor_level": "first", "rooms": [{"name": None}]})
+    assert (odd.floor_level, odd.rooms[0].name) == ("unknown", "")
