@@ -48,15 +48,16 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 16rem;
+  max-height: 24rem;
   overflow-y: auto;
 
-  li { display: flex; gap: 1rem; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+  li { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
   .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+  .row { flex-basis: 100%; }
+  .pages { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.125rem 4px 0.375rem; }
+  .pages .field { flex: 1 1 11rem; width: auto; }
 }
 
-.remove { border: 0; padding: 0.25rem; background: none; color: var(--teal); font: inherit; cursor: pointer; }
-.remove:hover { text-decoration: underline; }
 
 @media (max-width: 900px) {
   .sheet { min-height: 0; }

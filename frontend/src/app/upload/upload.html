@@ -1,22 +1,22 @@
 <section
   class="sheet"
   [class.dragging]="dragging()"
-  [class.compact]="store.project()"
+  [class.compact]="started()"
   (dragover)="over($event)"
   (dragleave)="dragging.set(false)"
   (drop)="drop($event)"
 >
   <div class="intro">
-    <h2>{{ store.project() ? 'Drawings' : store.reading() ? 'Reading your drawings' : 'Drop your drawings here' }}</h2>
-    @if (!store.project()) {
+    <h2>{{ started() ? 'Drawings' : 'Drop your drawings here' }}</h2>
+    @if (!started()) {
       <p class="hint">
         Add the floor plans of one building, with the door and window schedule if there is one. Gemma 4 reads the
         dimensions, and you get the materials and their cost.
       </p>
     }
     <div class="buttons">
-      <button matButton="outlined" type="button" [disabled]="store.reading()" (click)="picker.click()">Choose files</button>
-      <button matButton="outlined" type="button" class="camera" [disabled]="store.reading()" (click)="camera.click()">Take a photo</button>
+      <button matButton="outlined" type="button" (click)="open(picker)">Choose files</button>
+      <button matButton="outlined" type="button" class="camera" (click)="open(camera)">Take a photo</button>
       <span class="hint">PNG, JPG or PDF, up to 15 MB each</span>
     </div>
     <input #picker type="file" hidden multiple accept=".png,.jpg,.jpeg,.pdf" (change)="pick($event)" />
@@ -26,27 +26,44 @@
     }
   </div>
 
-  @if (store.files().length) {
+  @if (started() || store.files().length) {
     <div class="go">
-      @if (store.reading()) {
-        <app-progress />
-      } @else {
+      @if (started()) { <app-progress /> }
+      @if (store.files().length) {
         <ul class="files">
-          @for (file of store.files(); track file) {
+          @for (item of store.files(); track item.file) {
             <li>
-              <span class="name">{{ file.name }}</span>
-              <span class="hint">{{ size(file) }}</span>
-              <button type="button" class="remove" (click)="remove(file)" [attr.aria-label]="'Remove ' + file.name">Remove</button>
+              <span class="name">{{ item.file.name }}</span>
+              <span class="hint">{{ size(item.file) }}</span>
+              <button type="button" class="link" [disabled]="store.uploading()" (click)="remove(item)" [attr.aria-label]="'Remove ' + item.file.name">Remove</button>
+              @if (item.checking) { <p class="hint row">Counting the pages</p> }
+              @if (item.error) { <p class="problem row">{{ item.error }}</p> }
+              @if (item.total && item.total > 1) {
+                <div class="row pages">
+                  <select class="field" [attr.aria-label]="'Pages of ' + item.file.name" (change)="choosePages(item, $event)">
+                    <option value="all" [selected]="item.pages === null">All {{ item.total }} pages</option>
+                    <option value="some" [selected]="item.pages !== null">Only some pages</option>
+                  </select>
+                  @if (item.pages !== null) {
+                    <input class="field" type="text" autocomplete="off" [placeholder]="'1 to ' + item.total + ', such as 1-2'" [value]="item.pages" (input)="typePages(item, $event)"
+                      [attr.aria-label]="'Page numbers of ' + item.file.name" [attr.aria-invalid]="!!item.pages && !!problem(item)" />
+                    <p class="row" [class.problem]="item.pages" [class.hint]="!item.pages" role="status">{{ problem(item) }}</p>
+                  }
+                </div>
+              }
             </li>
           }
         </ul>
         <mat-slide-toggle [checked]="store.review()" (change)="store.review.set($event.checked)">
-          Let Gemma double-check sheets that look wrong
+          Let Gemma double-check drawings that look wrong
         </mat-slide-toggle>
-        <button matButton="filled" type="button" class="read" (click)="store.read()">Read drawings</button>
+        <button matButton="filled" type="button" class="read" [disabled]="store.uploading() || checking() || !!store.filesProblem()" (click)="store.read()">
+          {{ store.uploading() ? 'Uploading' : started() ? 'Add to the queue' : 'Read drawings' }}
+        </button>
+        <p class="hint" role="status">{{ store.filesProblem() }}</p>
       }
     </div>
-  } @else if (!store.project()) {
+  } @else {
     <ol class="steps">
       <li><strong>Drawings</strong> Gemma reads the walls, doors, windows and slabs</li>
       <li><strong>Rates</strong> You enter your local prices</li>

@@ -703,6 +703,33 @@ with tabular figures in tables.
 
 ---
 
+### Task 13: Queue and one tab per drawing (replaces parts of Tasks 9 and 10)
+
+- Every drawing is its own turn in the queue. `GET /jobs/{id}` has the drawings read so far in `project`, in the order
+  they were finished, while the others are still being read. `status` is only `running` or `done`; each sheet has an
+  `id` and an `error`. `POST /read` takes an optional `job_id` to add drawings.
+- Busy servers, a short rate limit, or a lost connection: back to the queue, until the drawing is read or removed.
+  A daily limit, a damaged file, or three rounds of unusable replies: failed, with the reason.
+- At most 5 minutes per drawing (`READ_LIMIT_S`), counted from Gemma's first words. Waiting does not count.
+  The second look gets at most 60 seconds of it (`RELOOK_LIMIT_S`); after that the first reading is used.
+- `DELETE /jobs/{id}/sheets/{sheet_id}` cancels the running request.
+- The queue stops when the page has not asked for 10 minutes.
+- Page: a tab per drawing with its own confirmation, slides and bill, plus a bill for all calculated drawings. Rates
+  and tags are shared. The user's edits stay when another drawing arrives.
+
+### Task 14: Bill per file, PDF pages, add or start new
+
+- `POST /pdf` returns `{"pages": n}`. `POST /read` takes `pages`: a JSON list with one list of page numbers per file,
+  where `[]` means all pages. A page the PDF does not have gives a 400.
+- Upload: a PDF with several pages offers "All pages" or "Only some pages" (`1-3, 5`). Wrong input is explained next to
+  the field, and **Read drawings** stays disabled until it is corrected.
+- Cost: **Bill for** offers all calculated drawings combined, or one file. A PDF with several pages also has a page
+  field. A page that does not exist, was not read or is not calculated is explained, and the bill shown stays.
+- Choosing files after everything is read asks: add to this calculation, or start a new one. A new one clears the
+  drawings, corrections and bills only once new files are chosen. The rates stay.
+
+---
+
 ## 5. After the run (needs a person)
 
 1. **Accuracy:** add at least 5 phone photos of printed plans, 3 hand drawings and one 4–6 page PDF set, with truth files
@@ -720,6 +747,6 @@ with tabular figures in tables.
 |---|---|
 | Container restarts while reading | The job is lost; the user reads the drawings again |
 | No login | Anyone with the address can use the app, and the API key's quota |
-| Daily rate limit (429) | Not retried; the sheet is reported as failed. Short limits are waited out, up to 4 times |
+| Daily rate limit (429) | Not retried; the sheet is reported as failed. Short limits are waited out |
 | Re-look fails because servers are busy | The first reading is cached, so reading again doesn't retry the re-look until a restart |
 | Same floor uploaded twice | Counted twice; the user has to delete the rows |

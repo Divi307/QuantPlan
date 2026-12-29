@@ -4,11 +4,17 @@ QuantPlan is a Gemma 4 powered quantity and cost analysis tool for civil enginee
 drawings (images or PDFs) or photograph one: Gemma 4 reads them, and Python turns the reading into a Bill of
 Quantities with a cost in rupees.
 
-1. **Drawings.** Drop in the sheets and press **Read drawings**. A checker looks for missed walls and misread
-   numbers, and Gemma looks again once if something seems wrong. The drawing then appears beside what was read,
-   so you can correct it.
-2. **Rates.** Enter your local prices.
-3. **Cost.** See the Bill of Quantities and the total. Later corrections update the cost at once.
+1. **Drawings.** Drop in the sheets and press **Read drawings**. They wait in a queue, and each one gets its own tab
+   as soon as Gemma has read it. A checker looks for missed walls and misread numbers, and Gemma looks again once if
+   something seems wrong. For a PDF with several pages, choose all pages or only some, such as `1-3, 5`. You can add or
+   remove drawings at any time, also while they are being read. Once every drawing is read, choosing files again asks
+   whether to add them to this calculation or start a new one.
+2. **Check.** Compare the drawing with what was read, correct it, and confirm it.
+3. **Rates and cost.** Enter your local prices and press **Calculate cost**. See one combined Bill of Quantities, or
+   pick a file, and for a PDF a page, under **Bill for**. Later corrections update the cost at once.
+
+When Gemma's servers are busy, a drawing goes back to the queue until it is read. When Gemma works on one drawing for
+more than 5 minutes, it is stopped and marked as "Could not be read".
 
 **Gemma only.** The only AI model used is Gemma 4, through the Gemini API: `gemma-4-26b-a4b-it` by default, with
 `gemma-4-31b-it` as the slower alternative. The app refuses to start with any other kind of model. Gemma only reads;
@@ -52,8 +58,10 @@ Open http://localhost:4200. The API can be tried at http://127.0.0.1:8000/docs.
 |---|---|
 | `GET /health` | Shows that the backend is running, and the model it uses |
 | `GET /defaults` | Starting prices, building norms and standard sizes |
-| `POST /read` | Starts reading drawings with Gemma and returns a job id |
-| `GET /jobs/{id}` | Progress of a reading, and its result |
+| `POST /pdf` | Number of pages in a PDF |
+| `POST /read` | Puts drawings in the queue, of a new job or of the given `job_id`, and returns the job id. `pages` chooses the pages of each PDF |
+| `GET /jobs/{id}` | Progress of every drawing, and the ones read so far |
+| `DELETE /jobs/{id}/sheets/{sheet_id}` | Takes a drawing out, and stops Gemma if it is being read |
 | `GET /images/{id}` | Preview of one sheet |
 | `POST /quantities` | Calculates quantities and cost; never calls Gemma |
 
@@ -92,19 +100,21 @@ this in `backend`. The result is written to `FEASIBILITY.md`.
 | `backend/app/agent.py` | Read, check, re-look, verify |
 | `backend/app/progress.py` | Turns Gemma's streamed reply into live progress |
 | `backend/app/sheets.py` | Splits uploads into sheets, checks limits, keeps previews |
-| `backend/app/jobs.py` | Reads sheets in the background, three at a time |
+| `backend/app/jobs.py` | The queue: reads sheets in the background, three at a time |
 | `backend/app/main.py` | The routes; also serves the built page |
 | `backend/app/defaults/` | Starting prices, fixed norms, standard sizes |
 | `backend/scripts/` | Sample drawings and the accuracy test |
 | `frontend/src/app/store.ts` | All state of the page |
-| `frontend/src/app/upload`, `progress`, `readings`, `rates`, `cost` | The parts of the page |
+| `frontend/src/app/pages.ts` | Checks the page numbers people type |
+| `frontend/src/app/again` | Asks whether to add drawings or start a new calculation |
+| `frontend/src/app/upload`, `progress`, `sheets-nav`, `review`, `readings`, `rates`, `cost` | The parts of the page |
 | `frontend/src/styles.scss` | Colours, font and Material theme |
 | `Dockerfile` | Builds the page and the backend into one image |
 
 ## How the cost is calculated
 
 - **Brickwork:** length × height × thickness of every wall, minus doors and windows. Openings are deducted at the
-  thickness of the thickest wall type in the project.
+  thickness of the thickest wall type in the bill.
 - **Bricks:** 500 per m³ of brickwork.
 - **Mortar:** 0.25 m³ per m³ of brickwork, × 1.33 for dry volume, mixed 1:6 (cement : sand).
 - **Slab concrete:** area × thickness, × 1.54 for dry volume, mixed 1:1.5:3 (cement : sand : aggregate).

@@ -39,10 +39,14 @@ export interface Extraction {
   openings: OpeningItem[];
   slabs: SlabItem[];
 }
+/** A drawing that was read. */
 export interface Sheet {
+  id: string;
   name: string;
-  ok: boolean;
-  error: string;
+  file: string;
+  /** Only for PDFs, like `pages`, the number of pages in the file. */
+  page: number | null;
+  pages: number | null;
   kind: string;
   summary: string;
   steps: string[];
@@ -55,19 +59,26 @@ export interface Project {
 }
 
 export interface SheetProgress {
+  id: string;
   name: string;
+  file: string;
+  /** Only for PDFs, like `pages`, the number of pages in the file. */
+  page: number | null;
+  pages: number | null;
   state: 'waiting' | 'reading' | 'done' | 'failed';
   percent: number;
   /** What is happening now, e.g. "Reading walls: W1, 9000 mm". */
   activity: string;
   found: { tags: number; walls: number; openings: number; slabs: number };
+  /** Why it could not be read. */
+  error: string;
 }
 
+/** The queue. `project` holds the drawings read so far. */
 export interface ReadJob {
-  status: 'running' | 'done' | 'failed';
+  status: 'running' | 'done';
   sheets: SheetProgress[];
   project: Project | null;
-  error: string;
 }
 
 export type Rates = Record<string, number | null>;

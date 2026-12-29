@@ -1,22 +1,25 @@
-<div class="overall">
-  <p class="percent">{{ percent() }}%</p>
-  <div>
-    <p aria-live="polite"><strong>
-      @if (sheets().length) { {{ finished() }} of {{ sheets().length }} {{ sheets().length === 1 ? 'sheet' : 'sheets' }} done } @else { Uploading }
-    </strong></p>
-    <p class="hint">{{ clock() }} so far. Keep this page open.</p>
+@if (store.reading()) {
+  <div class="overall">
+    <p class="percent">{{ percent() }}%</p>
+    <div>
+      <p aria-live="polite"><strong>
+        @if (sheets().length) { {{ finished() }} of {{ sheets().length }} {{ sheets().length === 1 ? 'drawing' : 'drawings' }} done } @else { Uploading }
+      </strong></p>
+      <p class="hint">{{ clock() }} so far. Keep this page open.</p>
+    </div>
   </div>
-</div>
-<mat-progress-bar aria-label="All sheets" [mode]="sheets().length ? 'determinate' : 'indeterminate'" [value]="percent()" />
+  <mat-progress-bar aria-label="All drawings" [mode]="sheets().length ? 'determinate' : 'indeterminate'" [value]="percent()" />
+}
 
 <ul>
-  @for (sheet of sheets(); track sheet.name) {
+  @for (sheet of sheets(); track sheet.id) {
     <li [class]="sheet.state">
       <div class="line">
         <span class="name">{{ sheet.name }}</span>
-        <span class="found">{{ found(sheet) }}</span>
+        <span class="found">{{ sheet.state === 'failed' ? '' : found(sheet) }}</span>
+        <button type="button" class="link" [disabled]="store.removing().includes(sheet.id)" (click)="store.remove(sheet)" [attr.aria-label]="'Remove ' + sheet.name">Remove</button>
       </div>
-      <p class="activity">{{ sheet.activity }}</p>
+      <p class="activity">{{ sheet.activity }}{{ sheet.error ? ': ' + sheet.error : '' }}</p>
       @if (sheet.state === 'reading') {
         <mat-progress-bar [attr.aria-label]="sheet.name" [value]="sheet.percent" />
       }

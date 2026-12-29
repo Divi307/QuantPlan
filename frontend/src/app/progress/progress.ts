@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { SheetProgress } from '../models';
 import { Store } from '../store';
 
-/** What Gemma is doing on every sheet, as it happens. */
+/** The queue: what Gemma is doing with every drawing, as it happens. */
 @Component({
   selector: 'app-progress',
   imports: [MatProgressBarModule],
@@ -12,8 +12,8 @@ import { Store } from '../store';
   styleUrl: './progress.scss',
 })
 export class Progress {
-  private readonly store = inject(Store);
-  private readonly started = Date.now();
+  protected readonly store = inject(Store);
+  private started = Date.now();
   protected readonly seconds = signal(0);
 
   protected readonly sheets = computed(() => this.store.job()?.sheets ?? []);
@@ -29,7 +29,15 @@ export class Progress {
   );
 
   constructor() {
-    const timer = setInterval(() => this.seconds.set(Math.floor((Date.now() - this.started) / 1000)), 1000);
+    // The clock starts again with every new round of drawings
+    effect(() => {
+      if (!this.store.reading()) return;
+      this.started = Date.now();
+      this.seconds.set(0);
+    });
+    const timer = setInterval(() => {
+      if (this.store.reading()) this.seconds.set(Math.floor((Date.now() - this.started) / 1000));
+    }, 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 

@@ -13,11 +13,16 @@
 
 ul { list-style: none; margin: 0; padding: 0; max-height: max(28rem, 60vh); overflow-y: auto; }
 li { display: grid; gap: 0.25rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
-.line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
-.name { font-weight: 600; overflow-wrap: anywhere; }
+.line { display: flex; align-items: baseline; gap: 0 1rem; }
+.name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .found { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 
 /* Two lines are kept free, so the list doesn't jump as the text changes */
 .activity { color: var(--ink-soft); line-height: 1.35; overflow-wrap: anywhere; }
 .reading .activity { min-height: 2.7em; color: var(--teal); }
 .failed .activity { color: var(--brick); font-weight: 500; }
+
+@media (max-width: 600px) {
+  .line { flex-wrap: wrap; }
+  .found { order: 1; flex-basis: 100%; }
+}

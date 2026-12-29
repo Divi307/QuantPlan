@@ -1,11 +1,34 @@
-<h2>Cost</h2>
+<div class="head">
+  <h2>Cost</h2>
+  <div class="choice">
+    <label>
+      Bill for
+      <select class="field" (change)="chooseFile($event)">
+        <option value="-1" [selected]="!file()">All calculated drawings, combined</option>
+        @for (f of store.billFiles(); track f.file) {
+          <option [value]="$index" [selected]="f === file()" [disabled]="!f.calculated.length">{{ f.file }}{{ f.calculated.length ? '' : ' (not calculated yet)' }}</option>
+        }
+      </select>
+    </label>
+    @if (file(); as f) {
+      @if (f.pages && f.pages > 1) {
+        <label>
+          Page
+          <input class="field page" type="text" inputmode="numeric" autocomplete="off" [placeholder]="'All, or 1 to ' + f.pages" [value]="page()" (input)="choosePage($event)"
+            [attr.aria-invalid]="!!pageProblem()" aria-describedby="page-problem" />
+        </label>
+      }
+    }
+    <p id="page-problem" class="problem" role="status">{{ pageProblem() }}</p>
+  </div>
+</div>
 @if (store.costError()) {
   <p class="alert" role="alert">{{ store.costError() }}</p>
 }
 @if (store.boq(); as boq) {
-  <div class="sheet">
+  <div class="sheet" animate.enter="unroll">
     <div class="bill">
-      <h3>Bill of Quantities</h3>
+      <h3>Bill of Quantities for {{ store.boqName() }}</h3>
       @if (boq.items.length) {
         <div class="scroll">
           <table class="data">
@@ -33,7 +56,7 @@
             @for (n of norms(); track n.name) { <tr><td>{{ n.name }}</td><td class="num">{{ n.value }}</td></tr> }
           </tbody>
         </table>
-        <p class="hint">Doors and windows are deducted at the thickness of the thickest wall in the project.</p>
+        <p class="hint">Doors and windows are deducted at the thickness of the thickest wall in this bill.</p>
       </details>
     </div>
 

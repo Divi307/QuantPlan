@@ -1,6 +1,7 @@
 {
   "/health": { "target": "http://127.0.0.1:8000" },
   "/defaults": { "target": "http://127.0.0.1:8000" },
+  "/pdf": { "target": "http://127.0.0.1:8000" },
   "/read": { "target": "http://127.0.0.1:8000" },
   "/jobs": { "target": "http://127.0.0.1:8000" },
   "/images": { "target": "http://127.0.0.1:8000" },

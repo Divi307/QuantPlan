@@ -29,15 +29,21 @@ export class Readings {
     { field: 'width_mm', name: 'Width' },
   ];
 
-  protected readonly good = computed(() => this.store.project()!.sheets.filter((s) => s.ok));
-  protected readonly failed = computed(() => this.store.project()!.sheets.filter((s) => !s.ok));
-  protected readonly sheet = computed(() => this.good().find((s) => s.name === this.store.selected()));
+  protected readonly sheet = computed(() => this.store.sheets().find((s) => s.name === this.store.selected()));
   protected readonly walls = computed(() => this.store.walls().filter((r) => r.sheet === this.store.selected()));
   protected readonly openings = computed(() => this.store.openings().filter((r) => r.sheet === this.store.selected()));
   protected readonly slabs = computed(() => this.store.slabs().filter((r) => r.sheet === this.store.selected()));
   protected readonly tags = computed(() => Object.entries(this.store.labels()).map(([tag, label]) => ({ tag, label })));
   protected readonly assumedCount = computed(
     () => this.tags().filter(({ label }) => label.assumed.some((f) => f !== 'material')).length,
+  );
+  protected readonly found = computed(() => {
+    const some = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;
+    const openings = this.openings().reduce((sum, o) => sum + (o.count ?? 0), 0);
+    return `${some(this.walls().length, 'wall')}, ${some(openings, 'opening')} (doors and windows) and ${some(this.slabs().length, 'slab')}`;
+  });
+  protected readonly unsureCount = computed(
+    () => [...this.walls(), ...this.openings(), ...this.slabs()].filter((r) => this.isUnsure(r.confidence)).length,
   );
   protected readonly notes = computed(() => {
     const { scale_note, warnings } = this.store.project()!.extraction;
