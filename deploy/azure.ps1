@@ -16,7 +16,7 @@ powershell -ExecutionPolicy Bypass -File deploy\azure.ps1
 [CmdletBinding()]
 param(
     [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')]
-    [string]$ResourceGroup = 'quantplan-rg',
+    [string]$ResourceGroup = 'quantplan-app-rg',
 
     # Also the first part of the web address.
     [ValidatePattern('^(?!.*--)[a-z][a-z0-9-]{0,29}[a-z0-9]$')]
@@ -67,7 +67,10 @@ $Memory = ([double]::Parse($Cpu, [Globalization.CultureInfo]::InvariantCulture) 
 $Tag = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Suffix = "v$Tag"
 # Nearest to India first. Only used when no -Location is given.
-$PreferredRegions = 'centralindia', 'southindia', 'southeastasia', 'eastasia', 'uaenorth', 'westeurope', 'northeurope', 'eastus'
+$PreferredRegions = 'centralindia', 'southindia', 'indiasouthcentral', 'southeastasia', 'japaneast', 'indonesiacentral', 'uaenorth', 'westeurope', 'northeurope', 'eastus'
+
+# Hong Kong. Google refuses Gemini API calls from there: "User location is not supported for the API use."
+$BlockedRegions = @('eastasia')
 
 function Write-Step([string]$Text) {
     Write-Host ''
@@ -168,8 +171,8 @@ function Select-Region([string]$GroupRegion) {
     $app = Read-Az @('provider', 'show', '--namespace', 'Microsoft.App') 'Azure could not look up Microsoft.App.'
     $type = $app.resourceTypes | Where-Object { $_.resourceType -eq 'managedEnvironments' }
     $offered = @($type.locations | ForEach-Object { $_.ToLowerInvariant().Replace(' ', '') })
-    $usable = @($offered | Where-Object { -not $allowed.Count -or $allowed -contains $_ })
-    if (-not $usable.Count) { throw 'Container Apps is not offered in any region that your subscription allows. See deploy/README.md.' }
+    $usable = @($offered | Where-Object { $BlockedRegions -notcontains $_ -and (-not $allowed.Count -or $allowed -contains $_) })
+    if (-not $usable.Count) { throw 'Container Apps is not offered in any region that your subscription allows and Gemini supports. See deploy/README.md.' }
 
     if ($Location) {
         if ($usable -notcontains $Location) { throw "You can't use $Location. Choose one of these with -Location: $($usable -join ', ')" }
@@ -226,12 +229,18 @@ function Use-Secret([scriptblock]$Action) {
     }
 }
 
-function Wait-Ready([string]$Revision) {
+function Wait-Ready([string]$Image) {
     Write-Step 'Waiting until the new version runs'
     $deadline = (Get-Date).AddMinutes(6)
     do {
         $app = Read-Az @('containerapp', 'show', '--name', $AppName, '--resource-group', $ResourceGroup) 'The app could not be read.'
-        if ((Get-Value $app 'properties.latestReadyRevisionName') -eq $Revision) {
+        # Azure can name the first version itself and leave "latest ready" empty, so look for the version with this image.
+        $revisions = @(Read-Az @('containerapp', 'revision', 'list', '--name', $AppName, '--resource-group', $ResourceGroup) 'The versions could not be read.')
+        $running = $revisions | Where-Object {
+            $_.properties.active -and $_.properties.healthState -eq 'Healthy' -and "$($_.properties.runningState)" -like 'Running*' -and
+            $_.properties.template.containers[0].image -eq $Image
+        }
+        if ($running) {
             $scale = $app.properties.template.scale
             if ($scale.minReplicas -ne 1 -or $scale.maxReplicas -ne 1 -or $app.properties.configuration.activeRevisionsMode -ne 'Single') {
                 throw 'The app runs, but not as exactly one copy. Drawings can get lost. Run this script again.'
@@ -397,7 +406,7 @@ function Publish-App {
         return
     }
 
-    $url = 'https://' + (Wait-Ready "$AppName--$Suffix")
+    $url = 'https://' + (Wait-Ready $image)
     $answeringModel = Test-Health $url
     Write-Host ''
     Write-Host "QuantPlan is online: $url" -ForegroundColor Green

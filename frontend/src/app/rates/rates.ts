@@ -9,7 +9,7 @@ import { Store } from '../store';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="card">
-      <p class="hint">These are placeholder prices of materials. Change them to your local rates, then calculate the cost. All drawings use the same rates.</p>
+      <p class="hint">{{ store.ratesAsked() === 'done' ? 'Every bill uses these rates and follows each change.' : 'These are placeholder prices. Change them to your local rates. You enter them once for all drawings, and can change them later in the bill.' }}</p>
       <table class="data">
         <thead><tr><th>Material</th><th class="num">Rate (₹)</th><th>Unit</th></tr></thead>
         <tbody>
@@ -45,12 +45,9 @@ import { Store } from '../store';
           </tbody>
         </table>
       </details>
-      @if (!store.withRows().has(store.selected())) {
-        <p class="hint">There is nothing to price on this drawing. Its sizes are used for the other pages of the same file.</p>
-      } @else if (!store.tab().priced) {
-        <button matButton="filled" type="button" (click)="store.calculate()">Calculate cost</button>
-      } @else {
-        <p class="hint">The cost below follows every change you make.</p>
+      @if (store.ratesAsked() !== 'done') {
+        <button matButton="filled" type="button" [disabled]="!store.pending().length" (click)="store.accept()">Calculate total BOQ</button>
+        @if (!store.pending().length) { <p class="hint">There is nothing to price on these drawings yet.</p> }
       }
     </div>
   `,

@@ -72,8 +72,8 @@ powershell -ExecutionPolicy Bypass -File deploy\azure.ps1 -ChangeKey
 ## See the logs
 
 ```powershell
-az containerapp logs show --name quantplan --resource-group quantplan-rg --tail 100 --follow
-az containerapp logs show --name quantplan --resource-group quantplan-rg --tail 100 --type system
+az containerapp logs show --name quantplan --resource-group quantplan-app-rg --tail 100 --follow
+az containerapp logs show --name quantplan --resource-group quantplan-app-rg --tail 100 --type system
 ```
 
 The first shows the app, the second shows Azure starting it. Logs are not stored, which keeps the cost down. Gemma's
@@ -106,7 +106,7 @@ read the same day.
 registry costs money:
 
 ```powershell
-az containerapp update --name quantplan --resource-group quantplan-rg --min-replicas 0
+az containerapp update --name quantplan --resource-group quantplan-app-rg --min-replicas 0
 ```
 
 The next visitor waits while it starts. While paused, a reading is lost if everyone closes the page. **Before a demo,
@@ -117,7 +117,7 @@ switch it on again** with `--min-replicas 1` in the same command. Running the sc
 This can't be undone. It removes the app, the registry and all images:
 
 ```powershell
-az group delete --name quantplan-rg
+az group delete --name quantplan-app-rg
 ```
 
 Old images stay in the registry until you delete them. Nothing needs deleting until you come near 10 GiB.

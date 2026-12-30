@@ -79,12 +79,12 @@ describe('Store', () => {
     await vi.advanceTimersByTimeAsync(ms);
   }
 
-  it('prices only after Calculate, and again after an edit', async () => {
+  it('prices only after the drawing is accepted, and again after an edit', async () => {
     await store.read();
     await settle();
     expect(api.quantities).not.toHaveBeenCalled();
 
-    store.calculate();
+    store.accept();
     await settle();
     expect(api.quantities).toHaveBeenCalledTimes(1);
 
@@ -98,7 +98,7 @@ describe('Store', () => {
 
   it('counts empty numbers as 0', async () => {
     await store.read();
-    store.calculate();
+    store.accept();
     store.setRate('brick_per_nos', null);
     store.updateRow('walls', store.walls()[0].id, { length_mm: null });
     expect(requestOf('a.png').rates).toEqual({ brick_per_nos: 0 });
@@ -115,7 +115,7 @@ describe('Store', () => {
   it('marks rows added by hand and gives them the drawing on show', async () => {
     await store.read();
     store.addRow('walls');
-    store.calculate();
+    store.accept();
     expect(requestOf('a.png').extraction.walls[1]).toEqual({
       label: 'W1', length_mm: 0, source_text: '(added by hand)', confidence: 1, sheet: 'a.png',
     });
@@ -124,7 +124,7 @@ describe('Store', () => {
   it('leaves out rows without a tag', async () => {
     await store.read();
     store.addRow('slabs'); // there is no slab tag to choose
-    store.calculate();
+    store.accept();
     expect(requestOf('a.png').extraction.slabs).toEqual([]);
   });
 
@@ -134,7 +134,6 @@ describe('Store', () => {
     expect(store.sheets().map((s) => s.name)).toEqual(['b.png']);
     expect(store.selected()).toBe('b.png');
     expect(store.reading()).toBe(true);
-    store.updateTab({ confirmed: true, step: 1 });
     store.updateRow('walls', store.walls()[0].id, { length_mm: 7000 });
     store.updateLabel('W1', { height_mm: 2800 });
 
@@ -145,7 +144,7 @@ describe('Store', () => {
     await settle(1100);
     expect(store.sheets().map((s) => s.name)).toEqual(['b.png', 'a.png']);
     expect(store.selected()).toBe('b.png');
-    expect(store.tab()).toEqual({ confirmed: true, step: 1, priced: false });
+    expect(store.pending()).toEqual(['b.png', 'a.png']);
     expect(store.walls().map((w) => [w.sheet, w.length_mm])).toEqual([['b.png', 7000], ['a.png', 5000]]);
     expect(store.labels()['W1']).toMatchObject({ height_mm: 2800, thickness_mm: 200, assumed: [] });
     expect(store.reading()).toBe(false);
@@ -154,36 +153,75 @@ describe('Store', () => {
   it('does not price again just because the queue moves on', async () => {
     api.job.mockImplementation(() => of(job(['a.png'], ['b.png'])));
     await store.read();
-    store.calculate();
+    store.accept();
     await settle(5000);
     expect(api.quantities).toHaveBeenCalledTimes(1);
   });
 
-  it('has its own steps and bill for every drawing, and one for all', async () => {
+  it('takes every read drawing into the total at once, and later ones only when accepted', async () => {
+    api.job.mockImplementation(() => of(job(['a.png', 'b.png'], ['c.png'])));
+    await store.read();
+    store.confirm();
+    expect([store.ratesAsked(), priced()]).toEqual(['open', []]); // first the rates
+    store.accept();
+    expect([store.ratesAsked(), priced(), store.bill()]).toEqual(['done', ['a.png', 'b.png'], 'all']);
+
+    api.job.mockImplementation(() => of(job(['a.png', 'b.png', 'c.png'])));
+    await settle(1500);
+    expect([store.pending(), priced()]).toEqual([['c.png'], ['a.png', 'b.png']]);
+    expect(store.notices().map((n) => n.text)).toContain('c.png has been read. Press “Update total BOQ” to add it.');
+
+    store.checkPending(); // shows the plan, and does not add it yet
+    expect([store.selected(), store.plansRequested(), priced()]).toEqual(['c.png', true, ['a.png', 'b.png']]);
+    store.showBillFor({ file: 'a.png', page: null });
+    store.confirm(); // the rates are not asked again
+    expect([priced(), store.pending()]).toEqual([['a.png', 'b.png', 'c.png'], []]);
+    await settle();
+    expect(store.boq()!.total_cost).toBe(15000.3);
+    expect(store.notices().at(-1)!.text).toBe('1 drawing was added to the total. The cost of all 3 drawings is now ₹15,000.30.');
+  });
+
+  it('uses a changed rate in every bill, and says so when the cost has followed', async () => {
     api.job.mockImplementation(() => of(job(['a.png', 'b.png'])));
     await store.read();
-    store.calculate();
-    expect(priced()).toEqual(['a.png']);
-    store.select('b.png');
-    expect(store.tab().confirmed).toBe(false);
-    expect(priced()).toEqual(['a.png']); // b.png has no bill yet
-    store.calculate();
-    expect(priced()).toEqual(['b.png']);
-    store.showBillFor('all');
-    expect(priced()).toEqual(['a.png', 'b.png']);
-    store.select('a.png'); // the combined bill stays
-    expect(store.bill()).toBe('all');
+    store.accept();
+    await settle();
     store.showBillFor({ file: 'b.png', page: null });
-    expect(priced()).toEqual(['b.png']);
+    store.setRate('brick_per_nos', 12);
+    expect(requestOf('b.png').rates).toEqual({ brick_per_nos: 12 });
+    expect(store.notices().some((n) => n.key === 'rate')).toBe(false);
+    await settle();
+    expect(store.notices().find((n) => n.key === 'rate')!.text).toBe('The rate for bricks is ₹12.00 in every bill. The cost of b.png is now ₹5,000.10.');
+    store.showBillFor('all');
+    expect(store.payloads().map((p) => p.request.rates)).toEqual([{ brick_per_nos: 12 }, { brick_per_nos: 12 }]);
+  });
+
+  it('says when the cost could not follow a change', async () => {
+    await store.read();
+    store.accept();
+    await settle();
+    api.quantities.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 0 })));
+    store.removeRow('walls', store.walls()[0].id);
+    store.addRow('walls');
+    await settle();
+    expect(store.notices().at(-1)).toMatchObject({ key: 'edit', kind: 'problem' });
+  });
+
+  it('counts new drawings with unsure values, and names a drawing that failed', async () => {
+    const unsure = project('a.png');
+    unsure.extraction.walls[0].confidence = 0.4;
+    api.job.mockImplementation(() => of({ ...job(['a.png']), project: unsure, sheets: [progress('a.png', 'done'), progress('b.png', 'failed', 'Gemma is busy.')] }));
+    await store.read();
+    expect(store.pendingUnsure()).toBe(1);
+    expect(store.notices().filter((n) => n.kind === 'problem').map((n) => n.text)).toEqual(['b.png could not be read. Gemma is busy.']);
+    await settle(13000);
+    expect(store.notices()).toEqual([]);
   });
 
   it('has a bill for a whole PDF and for each of its pages', async () => {
     api.job.mockImplementation(() => of(job(['set.pdf p1', 'set.pdf p3', 'a.png'])));
     await store.read();
-    for (const name of ['set.pdf p1', 'set.pdf p3', 'a.png']) {
-      store.select(name);
-      store.calculate();
-    }
+    store.accept();
     expect(store.billFiles().map((f) => [f.file, f.pages, f.calculated.length])).toEqual([['set.pdf', 4, 2], ['a.png', null, 1]]);
     store.showBillFor({ file: 'set.pdf', page: null });
     expect(priced()).toEqual(['set.pdf p1', 'set.pdf p3']);
@@ -224,7 +262,7 @@ describe('Store', () => {
     await store.read();
     store.setRate('brick_per_nos', 12);
     store.updateLabel('W1', { height_mm: 2800 });
-    store.calculate();
+    store.accept();
     expect(store.finished()).toBe(true);
     store.startNew();
     expect([store.project(), store.job(), store.walls(), store.payloads()]).toEqual([null, null, [], []]);
@@ -232,7 +270,7 @@ describe('Store', () => {
     store.files.set([chosen('a.png')]);
     await store.read();
     expect(api.read.mock.calls.at(-1)![3]).toBe('');
-    expect(store.tab().confirmed).toBe(false);
+    expect(store.pending()).toEqual(['a.png']);
     expect(store.labels()['W1'].height_mm).toBe(3000);
   });
 
@@ -300,10 +338,7 @@ describe('Store', () => {
   it('has a combined bill that is exactly the sum of the drawings', async () => {
     api.job.mockImplementation(() => of(job(['a.png', 'b.png', 'c.png'], ['d.png'])));
     await store.read();
-    for (const name of ['a.png', 'b.png', 'c.png']) {
-      store.select(name);
-      store.calculate();
-    }
+    store.accept();
     store.updateRow('walls', store.walls()[1].id, { length_mm: 7000 });
     store.showBillFor('all');
     await settle();
@@ -321,7 +356,7 @@ describe('Store', () => {
   it('leaves out a module the user switches off, also after another drawing arrives', async () => {
     api.job.mockImplementation(() => of(job(['a.png'], ['b.png'])));
     await store.read();
-    store.calculate();
+    store.accept();
     expect(requestOf('a.png').modules).toEqual(['brickwork', 'plaster']);
     store.setModule('plaster', false);
     expect(requestOf('a.png').modules).toEqual(['brickwork']);
@@ -331,7 +366,7 @@ describe('Store', () => {
     await settle(1100);
     expect(requestOf('a.png').modules).toEqual(['brickwork']);
     store.select('b.png');
-    store.calculate();
+    store.accept();
     expect(requestOf('b.png').modules).toEqual(['brickwork', 'plaster']);
     store.select('a.png');
     store.setModule('plaster', true);
@@ -340,7 +375,7 @@ describe('Store', () => {
 
   it('gives the first column a tag, and includes the work', async () => {
     await store.read();
-    store.calculate();
+    store.accept();
     store.addRow('columns');
     expect(requestOf('a.png').extraction.columns).toMatchObject([{ label: 'C1', count: 1 }]);
     expect(requestOf('a.png').labels['C1']).toMatchObject({ type: 'column', width_mm: 230, assumed: ['width_mm', 'thickness_mm', 'height_mm'] });
@@ -351,9 +386,8 @@ describe('Store', () => {
     api.job.mockImplementation(() => of(job(['a.png', 'b.png'])));
     await store.read();
     store.updateLabel('W1', { thickness_mm: 115 });
-    store.calculate();
+    store.accept();
     store.select('b.png');
-    store.calculate();
     expect(store.labels()['W1'].thickness_mm).toBe(230);
     expect([requestOf('b.png').labels['W1'].thickness_mm]).toEqual([230]);
     store.showBillFor('all');
@@ -362,7 +396,7 @@ describe('Store', () => {
 
   it('uses the default for an assumed size that is empty', async () => {
     await store.read();
-    store.calculate();
+    store.accept();
     store.setAssumption('plaster_mm', null);
     store.setAssumption('wall_finish', 'whitewash');
     expect(requestOf('a.png').assumptions).toEqual({ plaster_mm: 12, wall_finish: 'whitewash' });
@@ -370,7 +404,7 @@ describe('Store', () => {
 
   it('has no bill for a schedule', async () => {
     await store.read();
-    store.calculate();
+    store.accept();
     store.removeRow('walls', store.walls()[0].id);
     expect([store.payloads(), store.pricedSheets(), store.billable()]).toEqual([[], [], 0]);
   });

@@ -8,20 +8,20 @@ import {
   Assumptions, Boq, ColumnItem, LabelDef, LabelType, Labels, ModuleChoice, ModuleName, Norms, OpeningItem, Project,
   QuantitiesRequest, Rates, ReadJob, RoomItem, Sheet, SheetProgress, SizeField, SlabItem, WallItem,
 } from './models';
+import { ASSUMPTIONS, MODULES, RATES } from './names';
 import { PageChoice, parsePages } from './pages';
+import { rupees } from './rupees';
 
 export type Row<T> = T & { id: number };
 export type RowKind = 'walls' | 'openings' | 'slabs' | 'columns' | 'rooms';
 type LabelChange = Partial<Pick<LabelDef, 'type' | 'wall_kind' | SizeField>>;
 
-/** How far the user is with one drawing. */
-interface Tab {
-  /** The readings were checked against the drawing. */
-  confirmed: boolean;
-  /** The slide on show: 0 for the readings, 1 for the rates. */
-  step: number;
-  /** Calculate was pressed. */
-  priced: boolean;
+/** A short message under the header. A new one with the same key takes the place of the old one. */
+export interface Notice {
+  id: number;
+  key: string;
+  text: string;
+  kind: 'done' | 'check' | 'problem';
 }
 /** A file that is chosen, but not sent to Gemma yet. */
 export interface Chosen {
@@ -56,7 +56,11 @@ export interface BillFile {
 }
 
 export const MAX_DRAWINGS = 30;
-const NEW_TAB: Tab = { confirmed: false, step: 0, priced: false };
+/** Below this, a value that Gemma read is marked as unsure. */
+export const LOW_CONFIDENCE = 0.7;
+const MAX_NOTICES = 3;
+const NOTICE_MS = { done: 6000, check: 9000, problem: 12000 };
+const ROW_NAMES: Record<RowKind, string> = { walls: 'Wall', openings: 'Door or window', slabs: 'Slab', columns: 'Column', rooms: 'Room' };
 
 const POLL_MS = 1000;
 const MAX_FAILED_POLLS = 5;
@@ -152,9 +156,21 @@ export class Store {
     () => new Set([...this.walls(), ...this.openings(), ...this.slabs(), ...this.columns()].map((r) => r.sheet)),
     { equal: (a, b) => a.size === b.size && [...a].every((name) => b.has(name)) },
   );
-  private readonly tabs = signal<Record<string, Tab>>({});
-  readonly tab = computed(() => this.tabs()[this.selected()] ?? NEW_TAB);
-  /** The drawings that were calculated. */
+  /** The names of the drawings the user has accepted into the total. */
+  private readonly accepted = signal<string[]>([]);
+  /** The drawings with something to price that are not in the total yet. */
+  readonly pending = computed(() => this.sheets().map((s) => s.name).filter((n) => this.withRows().has(n) && !this.accepted().includes(n)));
+  /** How many of those have a value that Gemma was not sure of. */
+  readonly pendingUnsure = computed(() => {
+    const rows = [...this.walls(), ...this.openings(), ...this.slabs(), ...this.columns(), ...this.rooms()];
+    const unsure = new Set(rows.filter((row) => row.confidence < LOW_CONFIDENCE).map((row) => row.sheet));
+    return this.pending().filter((name) => unsure.has(name)).length;
+  });
+  /** The rates are asked only once, before the first total. */
+  readonly ratesAsked = signal<'no' | 'open' | 'done'>('no');
+  /** Bring the plans into view. */
+  readonly plansRequested = signal(false);
+  /** The drawings in the total. */
   readonly pricedSheets = computed(() => this.sheets().map((s) => s.name).filter((name) => this.isPriced(name)));
   /** How many drawings a complete estimate has: also those that are waiting, or could not be read. */
   readonly billable = computed(() => {
@@ -171,8 +187,6 @@ export class Store {
   private columnSizes: Partial<Record<SizeField, number>> = {};
   readonly defaultsError = signal('');
   private readonly billChoice = signal<BillChoice>('all');
-  /** The user asked for the combined bill, so it stays when another tab is opened. */
-  private wantsAll = false;
   /** Every file with at least one read drawing. */
   readonly billFiles = computed<BillFile[]>(() => {
     const files = new Map<string, BillFile>();
@@ -202,7 +216,7 @@ export class Store {
   private readonly billName = computed(() => {
     const bill = this.bill();
     const n = this.billSheets().length;
-    if (bill === 'all') return n === 1 ? this.billSheets()[0] : `all ${n} calculated drawings`;
+    if (bill === 'all') return n === 1 ? this.billSheets()[0] : `all ${n} drawings`;
     const pages = this.billFiles().find((f) => f.file === bill.file)!.pages;
     if (pages === null || pages === 1) return bill.file;
     return bill.page === null ? `${bill.file} (${n} ${n === 1 ? 'page' : 'pages'})` : `${bill.file}, page ${bill.page}`;
@@ -213,10 +227,15 @@ export class Store {
   /** What `boq` is for. Set together with it, so that a bill never has the wrong name. */
   readonly boqName = signal('');
   readonly costError = signal('');
-  /** Calculate was pressed and its bill is not on screen yet. */
+  /** The total was asked for and its bill is not on screen yet. */
   readonly billRequested = signal(false);
 
-  /** What to price: one request for every drawing in the bill. Empty until the user has pressed Calculate. */
+  // Messages
+  readonly notices = signal<Notice[]>([]);
+  /** A change that is announced once the bills have followed it. */
+  private change: { key: string; text: string } | null = null;
+
+  /** What to price: one request for every drawing in the bill. Empty until the user has accepted a drawing. */
   readonly payloads = computed<{ name: string; request: QuantitiesRequest }[]>(() => {
     const defaults = this.defaultAssumptions();
     const rates = Object.fromEntries(Object.entries(this.rates()).map(([key, rate]) => [key, rate ?? 0]));
@@ -254,19 +273,51 @@ export class Store {
       .pipe(
         debounceTime(REPRICE_DELAY_MS),
         switchMap((payloads) => {
-          if (!payloads.length) return of({ bills: [], name: '', error: '' });
+          if (!payloads.length) return of({ payloads, bills: [], name: '', error: '' });
           const name = this.billName();
           return forkJoin(payloads.map((p) => this.price(p.name, p.request))).pipe(
-            map((bills) => ({ bills, name, error: '' })),
-            catchError((e) => of({ bills: [], name, error: messageOf(e) })),
+            map((bills) => ({ payloads, bills, name, error: '' })),
+            catchError((e) => of({ payloads, bills: [], name, error: messageOf(e) })),
           );
         }),
       )
-      .subscribe(({ bills, name, error }) => {
+      .subscribe(({ payloads, bills, name, error }) => {
         this.boqName.set(name);
         this.bills.set(bills);
         this.costError.set(error);
+        if (payloads === this.payloads()) this.announce(error); // else a newer change is on its way
       });
+  }
+
+  notify(key: string, text: string, kind: Notice['kind'] = 'done'): void {
+    const notice: Notice = { id: this.nextId++, key, text, kind };
+    this.notices.update((all) => [...all.filter((n) => n.key !== key), notice].slice(-MAX_NOTICES));
+    setTimeout(() => this.dismiss(notice.id), NOTICE_MS[kind]);
+  }
+
+  dismiss(id: number): void {
+    this.notices.update((all) => all.filter((n) => n.id !== id));
+  }
+
+  /** The bills on show follow the last change, or could not. */
+  private announce(error: string): void {
+    if (!this.change) return;
+    const { key, text } = this.change;
+    this.change = null;
+    if (error) this.notify(key, `${text} The cost could not be updated. ${error}`, 'problem');
+    else if (this.boq()) this.notify(key, `${text} The cost of ${this.boqName()} is now ${rupees(this.boq()!.total_cost)}.`);
+    else this.notify(key, text);
+  }
+
+  /** Say what the user changed: with the new cost if it is in the total, else at once. */
+  private changed(key: string, text: string, sheets: string[]): void {
+    if (sheets.some((name) => this.isPriced(name))) this.change = { key, text };
+    else if (this.ratesAsked() === 'done' && sheets.length) this.notify(key, `${text} It counts once you update the total.`);
+    else this.notify(key, text);
+  }
+
+  private sheetsOf(file: string): string[] {
+    return this.sheets().filter((s) => s.file === file).map((s) => s.name);
   }
 
   private price(name: string, request: QuantitiesRequest): Observable<Bill> {
@@ -280,7 +331,7 @@ export class Store {
   }
 
   private isPriced(name: string): boolean {
-    return !!this.tabs()[name]?.priced && this.withRows().has(name);
+    return this.accepted().includes(name) && this.withRows().has(name);
   }
 
   private pointsOf(sheet: Sheet | undefined): number | null {
@@ -336,7 +387,9 @@ export class Store {
     this.job.set(null);
     this.show(null);
     this.billChoice.set('all');
-    this.wantsAll = false;
+    this.change = null;
+    this.notices.set([]);
+    if (this.ratesAsked() === 'open') this.ratesAsked.set('no');
     this.readError.set('');
   }
 
@@ -365,10 +418,14 @@ export class Store {
   /** Take a drawing out, whatever its state. If Gemma is reading it, that stops. */
   async remove(sheet: SheetProgress): Promise<void> {
     this.removing.update((ids) => [...ids, sheet.id]);
+    const wasPriced = this.isPriced(sheet.name);
     try {
       const job = await firstValueFrom(this.api.removeSheet(this.jobId, sheet.id));
       this.removed.add(sheet.id); // an answer that is still on its way may have it
       this.apply(job);
+      const change = { key: 'removed', text: `${sheet.name} was removed.` };
+      if (wasPriced) this.change = change;
+      else this.notify(change.key, change.text);
     } catch (e) {
       if (isGone(e)) {
         this.removed.add(sheet.id);
@@ -410,6 +467,10 @@ export class Store {
   private apply(job: ReadJob): void {
     const sheets = job.sheets.filter((s) => !this.removed.has(s.id));
     const running = sheets.some((s) => s.state === 'waiting' || s.state === 'reading');
+    const failed = new Set(this.job()?.sheets.filter((s) => s.state === 'failed').map((s) => s.id));
+    for (const s of sheets) {
+      if (s.state === 'failed' && !failed.has(s.id)) this.notify(`failed ${s.id}`, `${s.name} could not be read. ${s.error}`.trim(), 'problem');
+    }
     this.job.set({ ...job, sheets, status: running ? 'running' : 'done' });
     this.show(job.project);
   }
@@ -443,7 +504,7 @@ export class Store {
     // A later drawing or file may have the name of a removed one, and must not get its edits
     const keep = <T>(all: Record<string, T>, known: Set<string>) => Object.fromEntries(Object.entries(all).filter(([key]) => known.has(key)));
     const files = new Set(sheets.filter((s) => names.has(s.name)).map((s) => s.file));
-    this.tabs.update((tabs) => keep(tabs, names));
+    this.accepted.update((all) => all.filter((name) => names.has(name)));
     this.workEdits.update((edits) => keep(edits, names));
     this.pointEdits.update((edits) => keep(edits, names));
     this.labelEdits.update((edits) => keep(edits, files));
@@ -454,57 +515,85 @@ export class Store {
       const place = old.findIndex((s) => s.name === this.selected());
       this.select(sheets[Math.min(Math.max(place, 0), sheets.length - 1)]?.name ?? '');
     }
+    if (added.length) this.announceRead(added);
+  }
+
+  private announceRead(names: string[]): void {
+    const what = names.length === 1 ? `${names[0]} has been read.` : `${names.length} drawings have been read.`;
+    const priceable = names.some((name) => this.withRows().has(name));
+    const next = !priceable ? 'There is nothing to price on it.' : this.ratesAsked() === 'done' ? 'Press “Update total BOQ” to add it.' : 'Check what Gemma found.';
+    this.notify(`read ${names.join()}`, `${what} ${names.length === 1 ? next : next.replace(/\bit\b/, 'them')}`);
   }
 
   select(name: string): void {
     this.selected.set(name);
-    if (this.tab().priced) this.followTab();
   }
 
-  updateTab(change: Partial<Tab>): void {
-    this.tabs.update((tabs) => ({ ...tabs, [this.selected()]: { ...this.tab(), ...change } }));
+  /** Show the first drawing that is not in the total, so that it is checked before it counts. */
+  checkPending(): void {
+    const first = this.pending()[0];
+    if (!first) return;
+    this.dropReadNotices();
+    if (!this.pending().includes(this.selected())) this.select(first);
+    this.plansRequested.set(true);
   }
 
-  calculate(): void {
-    this.updateTab({ priced: true });
-    this.followTab();
-    this.billRequested.set(true);
+  /** The user has followed "has been read", so those messages can go. */
+  private dropReadNotices(): void {
+    this.notices.update((all) => all.filter((n) => !n.key.startsWith('read ')));
   }
 
-  /** Show the bill of the drawing on show, unless the user wants the combined one. */
-  private followTab(): void {
-    const sheet = this.sheets().find((s) => s.name === this.selected());
-    if (sheet && !this.wantsAll) {
-      this.billChoice.set({ file: sheet.file, page: sheet.page });
+  /** The readings are correct. The first time, this asks for the rates; after that, it updates the total. */
+  confirm(): void {
+    if (this.ratesAsked() === 'done') this.accept();
+    else {
+      this.dropReadNotices();
+      this.ratesAsked.set('open');
     }
   }
 
+  /** Take every drawing that was read into the total. */
+  accept(): void {
+    const n = this.pending().length;
+    if (!n) return;
+    this.dropReadNotices();
+    this.ratesAsked.set('done');
+    this.change = { key: 'total', text: `${n} ${n === 1 ? 'drawing was' : 'drawings were'} added to the total.` };
+    this.accepted.update((all) => [...all, ...this.pending()]);
+    this.billChoice.set('all');
+    this.billRequested.set(true);
+  }
+
   showBillFor(choice: BillChoice): void {
-    this.wantsAll = choice === 'all';
     this.billChoice.set(choice);
   }
 
   setRate(key: string, rate: number | null): void {
     this.rates.update((rates) => ({ ...rates, [key]: rate }));
+    if (this.ratesAsked() === 'done') this.changed('rate', `The rate for ${(RATES[key]?.[0] ?? key).toLowerCase()} is ${rate === null ? 'empty, so it counts as ₹0' : rupees(rate)} in every bill.`, this.pricedSheets());
   }
 
   setAssumption(key: string, value: number | string | null): void {
     this.assumptions.update((all) => ({ ...all, [key]: value }));
+    if (this.ratesAsked() === 'done') this.changed('size', `${ASSUMPTIONS[key]?.[0] ?? key} changed in every bill.`, this.pricedSheets());
   }
 
   /** Switch a module of the drawing on show. */
   setModule(name: ModuleName, use: boolean): void {
     this.workEdits.update((edits) => ({ ...edits, [this.selected()]: { ...edits[this.selected()], [name]: use } }));
+    this.changed('edit', `${MODULES[name][0]} switched ${use ? 'on' : 'off'} for ${this.selected()}.`, [this.selected()]);
   }
 
   setElectricalPoints(points: number | null): void {
     this.pointEdits.update((edits) => ({ ...edits, [this.selected()]: points === null ? null : Math.round(points) }));
+    this.changed('edit', `Electrical points changed on ${this.selected()}.`, [this.selected()]);
   }
 
   /** Change a tag of the file on show. A size the user has typed is no longer an assumed one. */
   updateLabel(tag: string, change: LabelChange): void {
     const file = this.sheet()?.file ?? '';
     this.labelEdits.update((edits) => ({ ...edits, [file]: { ...edits[file], [tag]: { ...edits[file]?.[tag], ...change } } }));
+    this.changed('edit', `${tag} changed in ${file}.`, this.sheetsOf(file));
   }
 
   updateRow(kind: 'walls', id: number, change: Partial<WallItem>): void;
@@ -519,6 +608,7 @@ export class Store {
     else if (kind === 'slabs') this.slabs.update(edit);
     else if (kind === 'columns') this.columns.update(edit);
     else this.rooms.update(edit);
+    this.changed('edit', `${ROW_NAMES[kind]} changed on ${this.selected()}.`, [this.selected()]);
   }
 
   addRow(kind: RowKind): void {
@@ -541,6 +631,7 @@ export class Store {
       const slab = this.row({ ...common, length_mm: null, width_mm: null, area_m2: null });
       this.slabs.update((rows) => [...rows, slab]);
     }
+    this.changed('edit', `${ROW_NAMES[kind]} added to ${this.selected()}.`, [this.selected()]);
   }
 
   /** Most plans have no columns, so there is no tag for the first one that is added by hand. */
@@ -563,12 +654,16 @@ export class Store {
   }
 
   removeRow(kind: RowKind, id: number): void {
+    const wasPriced = this.isPriced(this.selected()); // the last row may take the drawing out of the total
     const without = <T extends { id: number }>(rows: T[]) => rows.filter((r) => r.id !== id);
     if (kind === 'walls') this.walls.update(without);
     else if (kind === 'openings') this.openings.update(without);
     else if (kind === 'slabs') this.slabs.update(without);
     else if (kind === 'columns') this.columns.update(without);
     else this.rooms.update(without);
+    const text = `${ROW_NAMES[kind]} removed from ${this.selected()}.`;
+    if (wasPriced) this.change = { key: 'edit', text };
+    else this.changed('edit', text, [this.selected()]);
   }
 
   /** The tags that fit a table, e.g. doors and windows for openings. */
